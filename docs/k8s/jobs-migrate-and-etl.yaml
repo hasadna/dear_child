@@ -1,0 +1,194 @@
+# ==============================================================================
+# 1. Job להרצת מיגרציות SQL וטעינת מילוני ערים ותעריפים מפוקחים בעת פריסה (ArgoCD Sync Hook)
+# ==============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dear-child-db-migrate-and-seed
+  namespace: dear-child
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: migrate-and-seed
+          image: ghcr.io/hasadna/dear_child:latest
+          command:
+            - /bin/sh
+            - -c
+            - "node dist/db/migrate.js && node dist/db/seed-dictionaries.js"
+          envFrom:
+            - secretRef:
+                name: dear-child-secrets
+---
+# ==============================================================================
+# 2. CronJob יומי (00:45 UTC / 02:45 שעון ישראל) — חבילת המסגרות היומית + השלמת Nominatim
+#    רץ תחת הרשאת app_etl ולעולם אינו מוחק גנים פיזית (ON DELETE RESTRICT - D-38)
+# ==============================================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dear-child-daily-facilities-etl
+  namespace: dear-child
+spec:
+  schedule: "45 0 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: etl-daily
+              image: ghcr.io/hasadna/dear_child:latest
+              command: ["node", "dist/etl/run-sync.js"]
+              env:
+                - name: ETL_SYNC_MODE
+                  value: "daily"
+                - name: ETL_MAX_GEOCODE_PER_RUN
+                  value: "200"
+              envFrom:
+                - secretRef:
+                    name: dear-child-secrets
+              resources:
+                requests:
+                  cpu: "200m"
+                  memory: "384Mi"
+                limits:
+                  cpu: "1000m"
+                  memory: "1Gi"
+---
+# ==============================================================================
+# 3. CronJob שבועי (ראשון 01:30 UTC / 03:30 שעון ישראל) — מאגרי הממשלה (data.gov.il, משרד החינוך ועיצומים)
+#    מבצע קריאה מתונה פעם בשבוע בלבד בהתאם לנוהל הציות (research/06)
+# ==============================================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dear-child-weekly-gov-etl
+  namespace: dear-child
+spec:
+  schedule: "30 1 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: etl-weekly
+              image: ghcr.io/hasadna/dear_child:latest
+              command: ["node", "dist/etl/run-sync.js"]
+              env:
+                - name: ETL_SYNC_MODE
+                  value: "weekly"
+                - name: ETL_MAX_GEOCODE_PER_RUN
+                  value: "200"
+              envFrom:
+                - secretRef:
+                    name: dear-child-secrets
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "512Mi"
+                limits:
+                  cpu: "1000m"
+                  memory: "1536Mi"
+---
+# ==============================================================================
+# 4. CronJob חודשי (1 בחודש 02:00 UTC / 04:00 שעון ישראל) — סנכרון מילון כלל יישובי ישראל מ-data.gov.il
+# ==============================================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dear-child-monthly-dictionaries-etl
+  namespace: dear-child
+spec:
+  schedule: "0 2 1 * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: etl-monthly
+              image: ghcr.io/hasadna/dear_child:latest
+              command: ["node", "dist/etl/run-sync.js"]
+              env:
+                - name: ETL_SYNC_MODE
+                  value: "monthly"
+              envFrom:
+                - secretRef:
+                    name: dear-child-secrets
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+---
+# ==============================================================================
+# 5. CronJob שנתי (31 באוגוסט 03:00) לאיפוס dedup_token ומכסות בתום שנת הלימודים (D-34)
+#    מבטיח אנונימיזציה מוחלטת ובלתי הפיכה של דיווחי השנה שחלפה
+# ==============================================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dear-child-annual-privacy-nullifier-reset
+  namespace: dear-child
+spec:
+  schedule: "0 3 31 8 *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: annual-privacy-reset
+              image: ghcr.io/hasadna/dear_child:latest
+              command:
+                - node
+                - -e
+                - |
+                  const pg = require('pg');
+                  (async () => {
+                    const pool = new pg.Pool({ connectionString: process.env.DATABASE_ETL_URL });
+                    await pool.query('UPDATE app_private.survey_submissions SET dedup_token = NULL WHERE school_year <= EXTRACT(YEAR FROM CURRENT_DATE)::SMALLINT;');
+                    await pool.query('TRUNCATE TABLE app_private.auth_rate_limits;');
+                    await pool.end();
+                    console.log('Annual D-34 privacy reset completed: dedup_token cleared and auth_rate_limits truncated.');
+                  })().catch((e) => { console.error(e); process.exit(1); });
+              envFrom:
+                - secretRef:
+                    name: dear-child-secrets
