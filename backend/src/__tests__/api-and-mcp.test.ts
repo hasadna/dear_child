@@ -35,6 +35,25 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     return buildServer({ config, repository, verifiers: mockVerifiers });
   }
 
+  it('keeps production sign-in unavailable until a Google audience is configured', async () => {
+    const app = await buildServer({
+      config: loadConfig({ NODE_ENV: 'production' }),
+      repository: new InMemoryDaycareRepository(),
+      verifiers: mockVerifiers,
+    });
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/google',
+        payload: { id_token: 'valid_google_token_parent_1' },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.headers['set-cookie']).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  });
+
   it('serves GET /api/v1/daycares in both list and map_pins formats with 05x phone stripping', async () => {
     const app = await createTestApp();
 

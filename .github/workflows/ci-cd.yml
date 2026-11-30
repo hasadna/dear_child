@@ -8,9 +8,12 @@ on:
     branches:
       - main
 
+concurrency:
+  group: dear-child-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
-  packages: write
 
 jobs:
   verify-and-test:
@@ -49,6 +52,9 @@ jobs:
 
   publish-image:
     name: Build & Push Unified Docker Image to GHCR
+    permissions:
+      contents: read
+      packages: write
     needs: verify-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -71,6 +77,7 @@ jobs:
           tags: |
             type=raw,value=latest
             type=sha,prefix=sha-
+            type=raw,value=${{ github.sha }}
 
       - name: Build and push multi-stage production image
         uses: docker/build-push-action@v6
@@ -80,3 +87,16 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  update-hasadna-k8s:
+    name: Update the Dear Child image in hasadna-k8s
+    needs: publish-image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hasadna/hasadna-k8s/.github/actions/deploy@master
+        with:
+          app: dear-child
+          updates: appImage=ghcr.io/${{ github.repository }}:${{ github.sha }}
+        env:
+          HASADNA_K8S_DEPLOY_KEY: ${{ secrets.HASADNA_K8S_DEPLOY_KEY }}

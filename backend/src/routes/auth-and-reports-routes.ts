@@ -66,6 +66,13 @@ export async function registerAuthAndReportsRoutes(
 ): Promise<void> {
   // 4.1 אימות חשבון Google ללא כתובת מייל (Scope: openid בלבד) — POST /api/v1/auth/google
   app.post('/api/v1/auth/google', async (req, reply) => {
+    if (config.nodeEnv === 'production' && !config.googleClientId) {
+      reply.code(503);
+      return {
+        error_code: 'GOOGLE_SIGN_IN_UNAVAILABLE',
+        message_he: 'ההתחברות עם Google אינה זמינה כרגע.',
+      };
+    }
     const body = (req.body || {}) as { id_token?: string };
     if (!body.id_token || typeof body.id_token !== 'string') {
       reply.code(400);

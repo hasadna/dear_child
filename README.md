@@ -15,46 +15,13 @@
 
 ---
 
-## פריסה בקלאסטר הסדנא (`hasadna-k8s`) — Plug & Play
+## פריסה בקלאסטר הסדנא
 
-כל המניפסטים נמצאים ב-[`docs/k8s/`](./docs/k8s/) וסקריפטי ההרצה ב-[`scripts/`](./scripts/) (מדריך מפורט: [`docs/07_deployment_guide_hasadna_k8s.md`](./docs/07_deployment_guide_hasadna_k8s.md)).
+לאחר שהבדיקות ב-`main` עוברות, GitHub Actions מפרסם את התמונה גם בתג של מזהה הקומיט המלא. פעולת הפריסה המשותפת של הסדנא מעדכנת את `appImage` בקובץ `apps/dear-child/values-hasadna-auto-updated.yaml` במאגר `hasadna-k8s`. משם `Argo CD` מריץ מיגרציות וטעינת מילונים לפני עדכון השרת והמשימות המתוזמנות.
 
-### 1. הקמת DB ו-3 Roles (חד-פעמי, אופציונלי אם יש DB קיים)
+להקמה הראשונה יש להכין מסד `PostgreSQL 17` עם `PostGIS`, שלושה משתמשי מסד, סודות ב-`Vault` ומפתח `HASADNA_K8S_DEPLOY_KEY` עבור תהליך הפריסה. סדר ההקמה, טעינת הנתונים הראשונה ובדיקות התקינות מפורטים ב[מדריך התפעול של הסדנא](https://github.com/hasadna/hasadna-k8s/tree/master/apps/dear-child).
 
-<div dir="ltr">
-
-```bash
-PGADMIN_URL="postgresql://postgres:<ADMIN_PASS>@<DB_HOST>:5432/postgres" \
-  ./scripts/bootstrap-k8s-db.sh
-```
-
-</div>
-
-הסקריפט יוצר את `dear_child`, מתקין `postgis`/`pg_trgm`/`pgcrypto`, יוצר את 3 ה-Roles (`app_public_ro`, `app_backend_write`, `app_etl`) ומדפיס את 3 משתני ה-`DATABASE_*_URL` מוכנים להרצה.
-
-### 2. פריסה לקלאסטר (כולל סודות, מיגרציות ו-ETL ראשוני)
-
-**אפשרות א' — פריסה ישירה עם `kubectl`** (מספיק `DATABASE_URL` יחיד):
-
-<div dir="ltr">
-
-```bash
-DATABASE_URL="postgresql://<USER>:<PASS>@<DB_HOST>:5432/dear_child" \
-  ./scripts/deploy-k8s.sh
-```
-
-</div>
-
-**אפשרות ב' — הזנה ל-`HashiCorp Vault` + פריסה דרך `ArgoCD`:**
-
-<div dir="ltr">
-
-```bash
-DATABASE_PUBLIC_RO_URL="..." DATABASE_BACKEND_WRITE_URL="..." DATABASE_ETL_URL="..." \
-  ./scripts/deploy-k8s.sh --argocd
-```
-
-</div>
+קובצי [`docs/k8s/`](./docs/k8s/) והסקריפט [`deploy-k8s.sh`](./scripts/deploy-k8s.sh) מיועדים לפריסה עצמאית בקלאסטר אחר.
 
 ---
 
