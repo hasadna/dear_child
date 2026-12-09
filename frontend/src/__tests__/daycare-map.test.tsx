@@ -115,6 +115,13 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       />
     );
 
+    // המקרא סגור כברירת מחדל ונפתח/נסגר בלחיצה על כפתור המקרא
+    expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
+    const toggleBtn = screen.getByRole('button', {
+      name: /פתיחה או סגירה של מקרא המפה/,
+    });
+    fireEvent.click(toggleBtn);
+
     const legend = screen.getByLabelText('מקרא סיכות המפה');
     expect(legend).toHaveTextContent('זול / סביב החציון');
     expect(legend).not.toHaveTextContent('₪');
@@ -132,8 +139,10 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         onReportPriceForDaycare={vi.fn()}
       />
     );
-    expect(legend).toHaveTextContent('רישיון בתוקף / סמל מוכר');
-    expect(legend).not.toHaveTextContent('₪');
+    expect(screen.getByLabelText('מקרא סיכות המפה')).toHaveTextContent(
+      'רישיון בתוקף / סמל מוכר'
+    );
+    expect(screen.getByLabelText('מקרא סיכות המפה')).not.toHaveTextContent('₪');
 
     rerender(
       <DaycareMap
@@ -148,6 +157,13 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         onReportPriceForDaycare={vi.fn()}
       />
     );
+    expect(screen.getByLabelText('מקרא סיכות המפה')).toHaveTextContent(
+      'קונצנזוס'
+    );
+
+    // לחיצה שנייה על כפתור המקרא סוגרת אותו
+    fireEvent.click(toggleBtn);
+    expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
     expect(legend).toHaveTextContent('קונצנזוס (3+ דיווחים');
     expect(legend).not.toHaveTextContent('₪');
   });

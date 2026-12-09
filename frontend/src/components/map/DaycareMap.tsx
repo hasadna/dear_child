@@ -143,7 +143,7 @@ interface DaycareMapProps {
   addressRadiusMeters?: number;
   onViewportBoundsChange?: (bounds: MapViewportBounds) => void;
   onClearAddressPin?: () => void;
-  onSelectDaycare: (daycare: DaycareDetailDto) => void;
+  onSelectDaycare: (daycare: DaycareDetailDto | null) => void;
   onOpenFullProfile: (daycare: DaycareDetailDto) => void;
   onReportPriceForDaycare: (daycare: DaycareDetailDto) => void;
 }
@@ -194,21 +194,31 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   const addressLayerRef = useRef<L.LayerGroup | null>(null);
   const layerMenuRef = useRef<HTMLDivElement | null>(null);
   const attributionRef = useRef<HTMLDivElement | null>(null);
+  const legendRef = useRef<HTMLDivElement | null>(null);
   const onViewportBoundsChangeRef = useRef(onViewportBoundsChange);
   onViewportBoundsChangeRef.current = onViewportBoundsChange;
+  const hasInitialFitRef = useRef<boolean>(false);
+  const pendingFlyToRef = useRef<DaycareMapProps['flyToTarget']>(null);
+  const lastVisibleViewRef = useRef<{ center: L.LatLng; zoom: number } | null>(
+    null
+  );
+  const isRestoringResizeRef = useRef<boolean>(false);
+  const isHiddenByResizeRef = useRef<boolean>(false);
 
   const [viewportVersion, setViewportVersion] = useState<number>(0);
   const [baseStyleId, setBaseStyleId] =
     useState<BaseMapStyleId>('osm_standard');
   const [layersOpen, setLayersOpen] = useState<boolean>(false);
   const [attributionOpen, setAttributionOpen] = useState<boolean>(false);
+  const [legendOpen, setLegendOpen] = useState<boolean>(false);
 
   useModalDismiss(layersOpen, () => setLayersOpen(false));
   useModalDismiss(attributionOpen, () => setAttributionOpen(false));
+  useModalDismiss(legendOpen, () => setLegendOpen(false));
 
-  // סגירת חלון בחירת סוג המפה או קרדיט בלחיצה מחוץ להם
+  // סגירת חלונות סוג מפה, קרדיט או מקרא בלחיצה מחוץ להם
   useEffect(() => {
-    if (!layersOpen && !attributionOpen) return;
+    if (!layersOpen && !attributionOpen && !legendOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
       if (
@@ -225,28 +235,42 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       ) {
         setAttributionOpen(false);
       }
+      if (
+        legendOpen &&
+        legendRef.current &&
+        !legendRef.current.contains(target)
+      ) {
+        setLegendOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [layersOpen, attributionOpen]);
+  }, [layersOpen, attributionOpen, legendOpen]);
 
-  // אתחול מפת Leaflet במבט ארצי על ישראל (ללא שורת הקרדיט הדיפולטיבית — מוחלפת בכפתור ⓘ זעיר)
+  // אתחול מפת Leaflet במבט ארצי על ישראל (כולל טיפול בשינוי גודל ומעבר טאבים במובייל ללא רעידות)
   useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return;
+    const container = mapContainerRef.current;
+    if (!container || mapInstanceRef.current) return;
 
-    const map = L.map(mapContainerRef.current, {
+    const map = L.map(container, {
       center: [31.5, 34.95],
       zoom: 8,
       zoomControl: false,
       attributionControl: false,
     });
 
-    if (
-      typeof map.fitBounds === 'function' &&
-      mapContainerRef.current.clientWidth > 0 &&
-      mapContainerRef.current.clientHeight > 0
-    ) {
-      map.fitBounds(ISRAEL_NATIONAL_BOUNDS, { padding: [18, 18] });
+    const isContainerSized = () =>
+      container.clientWidth > 0 && container.clientHeight > 0;
+
+    if (typeof map.fitBounds === 'function' && isContainerSized()) {
+      map.fitBounds(ISRAEL_NATIONAL_BOUNDS, { padding: [18, 18], animate: false });
+      hasInitialFitRef.current = true;
+      if (typeof map.getCenter === 'function') {
+        lastVisibleViewRef.current = {
+          center: map.getCenter(),
+          zoom: map.getZoom(),
+        };
+      }
     }
 
     L.control.zoom({ position: 'topleft' }).addTo(map);
@@ -259,33 +283,126 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
     let boundsTimer: ReturnType<typeof setTimeout> | null = null;
     const emitBounds = () => {
+      // מונע שידור גבולות מנוונים (0x0) כשהמפה מוסתרת בטאב הטבלה במובייל
       const b = map.getBounds();
       if (!b) return;
-      onViewportBoundsChangeRef.current?.({
-        north: b.getNorth(),
-        south: b.getSouth(),
-        east: b.getEast(),
-        west: b.getWest(),
-      });
+      const north = b.getNorth();
+      const south = b.getSouth();
+      const east = b.getEast();
+      const west = b.getWest();
+      if (north <= south || east <= west) return;
+      onViewportBoundsChangeRef.current?.({ north, south, east, west });
     };
 
     const handleMoveEnd = () => {
+      if (
+        isContainerSized() &&
+        !isRestoringResizeRef.current &&
+        typeof map.getCenter === 'function'
+      ) {
+        lastVisibleViewRef.current = {
+          center: map.getCenter(),
+          zoom: map.getZoom(),
+        };
+      }
       setViewportVersion((v) => v + 1);
       if (boundsTimer) clearTimeout(boundsTimer);
       boundsTimer = setTimeout(emitBounds, 100);
     };
 
-    map.on('zoomend', handleMoveEnd);
+    // ב-Leaflet כל zoomend משדר גם moveend — מאזינים ל-moveend בלבד למניעת רינדור כפול ורעידות
     map.on('moveend', handleMoveEnd);
     emitBounds();
 
+    // ResizeObserver: מרענן את Leaflet במעבר בין תצוגות תוך שמירה מדויקת על מרכז וזום קיימים
+    let lastW = container.clientWidth;
+    let lastH = container.clientHeight;
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect;
+        if (!rect) return;
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+        if (w <= 0 || h <= 0) {
+          lastW = 0;
+          lastH = 0;
+          isHiddenByResizeRef.current = true;
+          return;
+        }
+        const becameVisible = lastW === 0 || lastH === 0;
+        isHiddenByResizeRef.current = false;
+        if (w !== lastW || h !== lastH) {
+          lastW = w;
+          lastH = h;
+          isRestoringResizeRef.current = true;
+          map.invalidateSize({ animate: false, pan: false });
+          if (becameVisible && pendingFlyToRef.current) {
+            const target = pendingFlyToRef.current;
+            pendingFlyToRef.current = null;
+            if (target.bounds && typeof map.fitBounds === 'function') {
+              map.fitBounds(target.bounds, {
+                padding: [6, 6],
+                maxZoom: target.maxZoom ?? 17,
+                animate: false,
+              });
+            } else if (typeof map.setView === 'function') {
+              map.setView(
+                [target.lat, target.lon],
+                target.zoom ?? Math.max(map.getZoom(), 15),
+                { animate: false }
+              );
+            }
+            if (typeof map.getCenter === 'function') {
+              lastVisibleViewRef.current = {
+                center: map.getCenter(),
+                zoom: map.getZoom(),
+              };
+            }
+          } else if (
+            becameVisible &&
+            !hasInitialFitRef.current &&
+            typeof map.fitBounds === 'function'
+          ) {
+            map.fitBounds(ISRAEL_NATIONAL_BOUNDS, {
+              padding: [18, 18],
+              animate: false,
+            });
+            hasInitialFitRef.current = true;
+            if (typeof map.getCenter === 'function') {
+              lastVisibleViewRef.current = {
+                center: map.getCenter(),
+                zoom: map.getZoom(),
+              };
+            }
+          } else if (
+            lastVisibleViewRef.current &&
+            typeof map.setView === 'function'
+          ) {
+            // משמר בדיוק את המרכז והזום הקודמים גם במעבר מפה↔משולב↔רשימה
+            map.setView(
+              lastVisibleViewRef.current.center,
+              lastVisibleViewRef.current.zoom,
+              { animate: false }
+            );
+          }
+          isRestoringResizeRef.current = false;
+          setViewportVersion((v) => v + 1);
+          emitBounds();
+        }
+      });
+      resizeObserver.observe(container);
+    }
+
     return () => {
       if (boundsTimer) clearTimeout(boundsTimer);
+      resizeObserver?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
       baseLayerRef.current = null;
       markersLayerRef.current = null;
       addressLayerRef.current = null;
+      hasInitialFitRef.current = false;
     };
   }, []);
 
@@ -310,19 +427,37 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !flyToTarget) return;
-    if (flyToTarget.bounds && typeof map.flyToBounds === 'function') {
-      map.flyToBounds(flyToTarget.bounds, {
+    if (isHiddenByResizeRef.current) {
+      // המפה מוסתרת כרגע (מצב רשימה) — שומרים את היעד ליישום חד-פעמי בחזרה למפה/משולב
+      pendingFlyToRef.current = flyToTarget;
+      return;
+    }
+    pendingFlyToRef.current = null;
+    if (typeof map.stop === 'function') {
+      map.stop();
+    }
+    if (flyToTarget.bounds && typeof map.fitBounds === 'function') {
+      map.fitBounds(flyToTarget.bounds, {
         padding: [6, 6],
         maxZoom: flyToTarget.maxZoom ?? 17,
-        duration: 0.65,
+        animate: true,
+        duration: 0.35,
       });
       return;
     }
-    map.flyTo(
-      [flyToTarget.lat, flyToTarget.lon],
-      flyToTarget.zoom ?? Math.max(map.getZoom(), 15),
-      { duration: 0.65 }
-    );
+    if (typeof map.setView === 'function') {
+      map.setView(
+        [flyToTarget.lat, flyToTarget.lon],
+        flyToTarget.zoom ?? Math.max(map.getZoom(), 15),
+        { animate: true, duration: 0.35 }
+      );
+    } else if (typeof map.flyTo === 'function') {
+      map.flyTo(
+        [flyToTarget.lat, flyToTarget.lon],
+        flyToTarget.zoom ?? Math.max(map.getZoom(), 15),
+        { duration: 0.35 }
+      );
+    }
   }, [flyToTarget]);
 
   // הצגת סמן כתובת בית / כתובת חופשית + עיגול רדיוס אינטראקטיבי (ברירת מחדל 1 ק"מ) על המפה
@@ -705,9 +840,13 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     bounds: [[number, number], [number, number]],
     padding: [number, number] = [20, 20]
   ) => {
+    onSelectDaycare(null);
+    if (typeof mapInstanceRef.current?.stop === 'function') {
+      mapInstanceRef.current.stop();
+    }
     mapInstanceRef.current?.flyToBounds(bounds, {
       padding,
-      duration: 0.65,
+      duration: 0.5,
     });
   };
 
@@ -853,66 +992,100 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         )}
       </div>
 
-      {/* מקרא קרטוגרפי דינמי לפי מצב הצביעה הנבחר (ללא הצגת מחירים) */}
-      <aside className="map-legend-card" aria-label="מקרא סיכות המפה">
-        <div className="legend-title">
-          מקרא מפה —{' '}
-          {colorMode === 'relative_price'
-            ? 'רמת מחיר יחסית וסבסוד'
-            : colorMode === 'supervision_status'
-              ? 'סטטוס רישוי ופיקוח רשמי'
-              : 'מספר דיווחי הורים'}
-        </div>
-        <div className="legend-items">
-          {colorMode === 'relative_price' && (
-            <>
-              <span className="legend-badge pill-affordable pill-border-solid">
-                זול / סביב החציון
-              </span>
-              <span className="legend-badge pill-above-median pill-border-solid">
-                יקר מהחציון
-              </span>
-              <span className="legend-badge pill-subsidized pill-border-solid">
-                מעון סמל / צהרון מפוקח
-              </span>
-              <span className="legend-badge pill-no-price pill-border-dashed">
-                טרם דווח מחיר
-              </span>
-              <span className="legend-badge pill-stop-order pill-border-solid">
-                צו הפסקה פעיל
-              </span>
-            </>
-          )}
+      {/* כפתור מקרא קומפקטי בפינה הימנית-תחתונה (סגור כברירת מחדל בכל התצוגות) */}
+      <div className="map-legend-control" ref={legendRef}>
+        {legendOpen && (
+          <aside
+            className="map-legend-card"
+            role="dialog"
+            aria-label="מקרא סיכות המפה"
+          >
+            <div className="legend-header">
+              <div className="legend-title">
+                מקרא מפה —{' '}
+                {colorMode === 'relative_price'
+                  ? 'רמת מחיר יחסית וסבסוד'
+                  : colorMode === 'supervision_status'
+                    ? 'סטטוס רישוי ופיקוח רשמי'
+                    : 'מספר דיווחי הורים'}
+              </div>
+              <button
+                type="button"
+                className="legend-close-btn"
+                aria-label="סגירת מקרא המפה"
+                onClick={() => setLegendOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="legend-items">
+              {colorMode === 'relative_price' && (
+                <>
+                  <span className="legend-badge pill-affordable pill-border-solid">
+                    זול / סביב החציון
+                  </span>
+                  <span className="legend-badge pill-above-median pill-border-solid">
+                    יקר מהחציון
+                  </span>
+                  <span className="legend-badge pill-subsidized pill-border-solid">
+                    מעון סמל / צהרון מפוקח
+                  </span>
+                  <span className="legend-badge pill-no-price pill-border-dashed">
+                    טרם דווח מחיר
+                  </span>
+                  <span className="legend-badge pill-stop-order pill-border-solid">
+                    צו הפסקה פעיל
+                  </span>
+                </>
+              )}
 
-          {colorMode === 'supervision_status' && (
-            <>
-              <span className="legend-badge pill-affordable pill-border-solid">
-                רישיון בתוקף / סמל מוכר
-              </span>
-              <span className="legend-badge pill-above-median pill-border-solid">
-                בתהליך רישוי
-              </span>
-              <span className="legend-badge pill-stop-order pill-border-solid">
-                ללא בקשה / צו הפסקה
-              </span>
-            </>
-          )}
+              {colorMode === 'supervision_status' && (
+                <>
+                  <span className="legend-badge pill-affordable pill-border-solid">
+                    רישיון בתוקף / סמל מוכר
+                  </span>
+                  <span className="legend-badge pill-above-median pill-border-solid">
+                    בתהליך רישוי
+                  </span>
+                  <span className="legend-badge pill-stop-order pill-border-solid">
+                    ללא בקשה / צו הפסקה
+                  </span>
+                </>
+              )}
 
-          {colorMode === 'reports_count' && (
-            <>
-              <span className="legend-badge pill-affordable pill-border-solid">
-                קונצנזוס (3+ דיווחים · קו רציף)
-              </span>
-              <span className="legend-badge pill-subsidized pill-border-dashed">
-                1–2 דיווחים (קו מקווקו)
-              </span>
-              <span className="legend-badge pill-no-price pill-border-dashed">
-                טרם דווח (0 דיווחים)
-              </span>
-            </>
-          )}
-        </div>
-      </aside>
+              {colorMode === 'reports_count' && (
+                <>
+                  <span className="legend-badge pill-affordable pill-border-solid">
+                    קונצנזוס (3+ דיווחים · קו רציף)
+                  </span>
+                  <span className="legend-badge pill-subsidized pill-border-dashed">
+                    1–2 דיווחים (קו מקווקו)
+                  </span>
+                  <span className="legend-badge pill-no-price pill-border-dashed">
+                    טרם דווח (0 דיווחים)
+                  </span>
+                </>
+              )}
+            </div>
+          </aside>
+        )}
+
+        <button
+          type="button"
+          className={`map-legend-toggle-btn ${legendOpen ? 'active' : ''}`}
+          aria-expanded={legendOpen}
+          aria-label="פתיחה או סגירה של מקרא המפה"
+          title="מקרא מפה"
+          onClick={() => setLegendOpen((prev) => !prev)}
+        >
+          <span className="legend-toggle-dots" aria-hidden="true">
+            <span className="dot dot-green" />
+            <span className="dot dot-orange" />
+            <span className="dot dot-teal" />
+          </span>
+          <span className="legend-toggle-label">מקרא</span>
+        </button>
+      </div>
     </section>
   );
 };
