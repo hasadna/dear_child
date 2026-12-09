@@ -7,6 +7,8 @@ import {
 
 interface DaycareListTableProps {
   items: DaycareDetailDto[];
+  isLoading?: boolean;
+  isPreSorted?: boolean;
   selectedId: string | null;
   hoveredId: string | null;
   cityMedianPriceNis: number | null;
@@ -111,8 +113,12 @@ function formatCompactPriceCell(item: DaycareDetailDto): {
  * מסונכרנת דו-כיוונית עם סיכות המפה (Hover & Click) ופותחת ישירות בלחיצה אחת את כרטיס הגן המלא.
  * (קוד הכרטיס הנפתח הקודם נשמר ב-LegacyInlineDaycareCard.tsx ללא עלות זמן ריצה.)
  */
+const HEBREW_COLLATOR = new Intl.Collator('he', { numeric: true });
+
 export const DaycareListTable: React.FC<DaycareListTableProps> = ({
   items,
+  isLoading = false,
+  isPreSorted = false,
   selectedId,
   hoveredId,
   cityMedianPriceNis,
@@ -127,10 +133,10 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
 
   const sortedItems = useMemo(
     () =>
-      [...items].sort((a, b) =>
-        a.name.localeCompare(b.name, 'he', { numeric: true })
-      ),
-    [items]
+      isPreSorted
+        ? items
+        : [...items].sort((a, b) => HEBREW_COLLATOR.compare(a.name, b.name)),
+    [items, isPreSorted]
   );
 
   const MOBILE_BATCH_SIZE = 50;
@@ -219,7 +225,9 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
       <div className="area-summary-bar">
         <div className="area-summary-left">
           <span className="summary-total-badge" title="מספר המסגרות המוצגות">
-            {items.length.toLocaleString()}
+            {isLoading && items.length === 0
+              ? 'טוען...'
+              : items.length.toLocaleString()}
           </span>
           <span>
             חציון מחיר באזור:{' '}
@@ -268,7 +276,48 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
             </tr>
           </thead>
           <tbody>
-            {visibleItems.map((item) => {
+            {isLoading && items.length === 0 ? (
+              <>
+                <tr className="list-loading-banner-row">
+                  <td colSpan={4}>
+                    <div
+                      className="list-loading-banner"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <span className="list-loading-spinner" aria-hidden="true" />
+                      <span>טוען את מאגר המסגרות...</span>
+                    </div>
+                  </td>
+                </tr>
+                {[0, 1, 2, 3, 4, 5].map((idx) => (
+                  <tr
+                    key={`skeleton-${idx}`}
+                    className="skeleton-row"
+                    aria-hidden="true"
+                  >
+                    <td>
+                      <div className="skeleton-bar skeleton-title" />
+                      <div className="skeleton-bar skeleton-sub" />
+                    </td>
+                    <td>
+                      <div className="skeleton-bar skeleton-pill" />
+                    </td>
+                    <td>
+                      <div className="skeleton-bar skeleton-price" />
+                    </td>
+                    <td>
+                      <div className="skeleton-bar skeleton-icon" />
+                    </td>
+                  </tr>
+                ))}
+              </>
+            ) : visibleItems.length === 0 ? (
+              <tr className="list-empty-row">
+                <td colSpan={4}>לא נמצאו מסגרות תואמות לסינון הנוכחי.</td>
+              </tr>
+            ) : (
+              visibleItems.map((item) => {
               const isSelected = selectedId === item.id;
               const isHovered = hoveredId === item.id;
               const compactAge = formatCompactAgeRange(
@@ -345,7 +394,8 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
                   </td>
                 </tr>
               );
-            })}
+            })
+            )}
           </tbody>
         </table>
       </div>

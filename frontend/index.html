@@ -9,17 +9,29 @@
       content="השוואת מחירים שקופה ומנורמלת ומיפוי סטטוס רישוי ופיקוח של מעונות וגני ילדים בגילאי לידה עד 6 בישראל — מבוסס על מאגרי הממשלה ודיווחי הורים מאומתים."
     />
     <link rel="icon" type="image/svg+xml" href="/icons/logo-header.svg" />
+    <script>
+      // טעינה מקבילית מוקדמת של מאגר המסגרות הדחוס במקביל להורדת קובץ ה-JS (חוסך ~0.5 שניות במובייל)
+      window.__INITIAL_MAP_PINS_PROMISE__ = fetch(
+        '/api/v1/daycares?format=map_pins_compact',
+        { headers: { Accept: 'application/json' } }
+      ).catch(function () {
+        return null;
+      });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&family=Noto+Sans+Hebrew:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
-    <link
-      rel="stylesheet"
-      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      crossorigin=""
-    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root"></div>

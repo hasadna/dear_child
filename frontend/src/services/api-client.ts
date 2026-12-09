@@ -1047,20 +1047,233 @@ export function normalizeBackendMapPin(raw: Record<string, unknown>): DaycareDet
   };
 }
 
+const EMPTY_PRICE_COHORTS: PriceCohortSummaryDto[] = [];
+const EMPTY_BENCHMARKS: BenchmarkMetricDto[] = [];
+const EMPTY_YOY_HISTORY: YoYHistoryPointDto[] = [];
+const EMPTY_INDIVIDUAL_REPORTS: IndividualReportSummaryDto[] = [];
+const DEFAULT_REGULATED_BENCHMARK = {
+  regulated_symbol_max_price_nis: 2515,
+  annual_gap_11_months_nis: null,
+  summary_he: 'תעריף מעון סמל מפוקח להשוואה: ₪2,515 לחודש.',
+};
+
+interface CompactMapPinsWirePayload {
+  v?: number;
+  dict: {
+    cities: [number, string][];
+    tracks: string[];
+    licenses: string[];
+    ages: string[][];
+  };
+  rows: unknown[][];
+}
+
+function decodeTriState(bits: number): 'yes' | 'no' | 'unknown' {
+  if (bits === 1) return 'yes';
+  if (bits === 2) return 'no';
+  return 'unknown';
+}
+
+const COMPACT_UUID_RE = /^[A-Za-z0-9_-]{22}$/;
+const HEX_LUT = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0')
+);
+
+export function decodeCompactUuid(raw: string): string {
+  if (!COMPACT_UUID_RE.test(raw)) return raw;
+  const b64 = raw.replace(/-/g, '+').replace(/_/g, '/') + '==';
+  const bin = atob(b64);
+  if (bin.length !== 16) return raw;
+  let hex = '';
+  for (let i = 0; i < 16; i += 1) {
+    hex += HEX_LUT[bin.charCodeAt(i)];
+  }
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const HEBREW_NAME_COLLATOR = new Intl.Collator('he', { numeric: true });
+
+export function decodeCompactMapPins(
+  compact: CompactMapPinsWirePayload
+): DaycareDetailDto[] {
+  const activeSchoolYear = getActiveSchoolYear();
+  const { cities, tracks, licenses, ages } = compact.dict;
+
+  const ageLabels = ages.map((arr) =>
+    arr.map((ag) => AGE_GROUP_LABELS[ag] || ag).join(', ')
+  );
+  const licenseMetaNonSub = licenses.map((lic) => mapLicenseStatus(lic, false));
+  const licenseMetaSub = licenses.map((lic) => mapLicenseStatus(lic, true));
+  const normalizedLicenseCode = licenses.map((lic) =>
+    lic === 'active_license'
+      ? 'licensed'
+      : lic === 'in_licensing_process'
+        ? 'in_process'
+        : lic
+  );
+
+  const rows = compact.rows;
+  const out = new Array<DaycareDetailDto>(rows.length);
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i];
+    const cityTuple = cities[r[2] as number] || [5000, ''];
+    const cityCode = cityTuple[0];
+    const cityNameHe = cityTuple[1];
+    const rawAddress = r[3] as string;
+    const address = rawAddress || cityNameHe;
+    const ageIdx = r[4] as number;
+    const rawAges = ages[ageIdx] || ['0_1', '1_2', '2_3'];
+    const ageLabel = ageLabels[ageIdx] || '';
+    const lat = r[5] as number;
+    const lon = r[6] as number;
+    const track = tracks[r[7] as number] || null;
+    const licIdx = r[8] as number;
+    const flags = (r[9] as number) || 0;
+
+    const isSubsidized = (flags & 1) !== 0;
+    const hasStopOrder = (flags & 2) !== 0;
+    const hasSanction = (flags & 4) !== 0;
+    const hasPhone = (flags & 8) !== 0;
+    const includesFriday = (flags & 16) !== 0;
+    const includesNutrition = (flags & 32) !== 0;
+    const shelterStatus = decodeTriState((flags >> 6) & 3);
+    const camerasStatus = decodeTriState((flags >> 8) & 3);
+    const hasTilde = (flags & 1024) !== 0;
+
+    const moeSymbol = r.length > 10 && r[10] ? String(r[10]) : null;
+    const molSymbol = r.length > 11 && r[11] ? String(r[11]) : null;
+    const priceNis =
+      r.length > 12 && typeof r[12] === 'number' ? (r[12] as number) : null;
+    const reportsCount =
+      r.length > 13 && typeof r[13] === 'number' ? (r[13] as number) : 0;
+    const rawPinLabel = r.length > 14 && r[14] ? String(r[14]) : null;
+
+    let displayMode: DaycareDetailDto['display_mode'] = 'no_price';
+    let trustTier: DaycareDetailDto['price_Trust_tier'] = 'no_price';
+    if (priceNis !== null) {
+      if (reportsCount >= 3) {
+        displayMode = 'median';
+        trustTier = 'community_consensus';
+      } else if (hasTilde) {
+        displayMode = 'range';
+        trustTier = 'community_discrepancy';
+      } else {
+        displayMode = 'single';
+        trustTier = isSubsidized ? 'official_regulated' : 'single_parent_report';
+      }
+    } else if (isSubsidized) {
+      trustTier = 'official_regulated';
+    }
+
+    const licMapped = isSubsidized
+      ? licenseMetaSub[licIdx] || mapLicenseStatus('municipal_verified', true)
+      : licenseMetaNonSub[licIdx] || mapLicenseStatus('municipal_verified', false);
+
+    out[i] = {
+      id: decodeCompactUuid(String(r[0] || '')),
+      name: formatDaycareDisplayName(String(r[1] || 'מסגרת חינוך')),
+      city_code: cityCode,
+      city_name_he: cityNameHe,
+      address,
+      lat,
+      lon,
+      target_age_groups: rawAges,
+      age_group_label_he: ageLabel,
+      is_subsidized: isSubsidized,
+      framework_track: track,
+      license_status: normalizedLicenseCode[licIdx] || 'municipal_verified',
+      license_status_label_he: licMapped.labelHe,
+      license_icon_code: licMapped.iconCode,
+      ministry_edu_symbol: moeSymbol,
+      labor_Cross_symbol: molSymbol,
+      operator_name: null,
+      phone_official: null,
+      has_active_stop_order: hasStopOrder,
+      has_official_sanction: hasSanction,
+      official_sanction_date: null,
+      official_sanction_text: null,
+      shelter_status: shelterStatus,
+      cameras_0_3_status: camerasStatus,
+      has_phone: hasPhone,
+      includes_friday: includesFriday,
+      includes_nutrition: includesNutrition,
+      display_mode: displayMode,
+      price_Trust_tier: trustTier,
+      price_formatted_he:
+        priceNis !== null
+          ? `₪${priceNis.toLocaleString()} לחודש`
+          : 'טרם דווח מחיר',
+      price_pill_short_he:
+        rawPinLabel ||
+        (priceNis !== null ? `₪${priceNis.toLocaleString()}` : '+ הוסף מחיר'),
+      trust_badge_he:
+        priceNis !== null
+          ? reportsCount >= 3
+            ? `✓ מידע הורים מאומת (${reportsCount} דיווחים)`
+            : 'ℹ️ דיווח הורה בודד'
+          : 'טרם דווח מחיר',
+      headline_price_nis: priceNis,
+      min_price_nis: priceNis,
+      max_price_nis: priceNis,
+      active_reports_count: reportsCount,
+      school_year: activeSchoolYear,
+      activity_hours_summary_he: null,
+      yoy_trend_summary_he: null,
+      benchmark_neighborhood_summary_he: null,
+      regulatory_context_he: licMapped.labelHe,
+      price_cohorts: EMPTY_PRICE_COHORTS,
+      relative_benchmarks: EMPTY_BENCHMARKS,
+      regulated_benchmark_comparison: DEFAULT_REGULATED_BENCHMARK,
+      yoy_price_history: EMPTY_YOY_HISTORY,
+      individual_reports: EMPTY_INDIVIDUAL_REPORTS,
+      reliance_disclaimer_he: DEFAULT_RELIANCE_DISCLAIMER_HE,
+    };
+  }
+
+  return out;
+}
+
 /**
- * שליפת כלל המסגרות למפה ולטבלה (משתמש ב-format=map_pins הקומפקטי לתמיכה בעשרות אלפי מסגרות)
+ * שליפת כלל המסגרות למפה ולטבלה (משתמש ב-format=map_pins_compact הדחוס + טעינה מקבילית מוקדמת מ-index.html)
  */
 export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
   try {
-    const res = await fetch('/api/v1/daycares?format=map_pins', {
-      headers: { Accept: 'application/json' },
-    });
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            __INITIAL_MAP_PINS_PROMISE__?: Promise<Response | null>;
+          })
+        : undefined;
+
+    let res: Response | null = null;
+    if (win && win.__INITIAL_MAP_PINS_PROMISE__) {
+      const earlyPromise = win.__INITIAL_MAP_PINS_PROMISE__;
+      delete win.__INITIAL_MAP_PINS_PROMISE__;
+      res = await earlyPromise;
+    }
+
+    if (!res) {
+      res = await fetch('/api/v1/daycares?format=map_pins_compact', {
+        headers: { Accept: 'application/json' },
+      });
+    }
+
     if (res.ok) {
       const data = await res.json();
+      if (data?.compact && Array.isArray(data.compact.rows)) {
+        const mapped = decodeCompactMapPins(
+          data.compact as CompactMapPinsWirePayload
+        );
+        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
+        inMemoryDaycares = mapped;
+        return mapped;
+      }
       if (Array.isArray(data?.pins)) {
         const mapped = (data.pins as Record<string, unknown>[]).map(
           normalizeBackendMapPin
         );
+        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
         inMemoryDaycares = mapped;
         return mapped;
       }
@@ -1068,6 +1281,7 @@ export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
         const mapped = (data.items as Record<string, unknown>[]).map(
           normalizeBackendListItem
         );
+        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
         inMemoryDaycares = structuredClone(mapped);
         return mapped;
       }

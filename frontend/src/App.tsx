@@ -1,11 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader, MapColorMode } from './components/shell/AppHeader';
 import { ActiveFilters, FiltersBar } from './components/shell/FiltersBar';
 import { DaycareListTable } from './components/shell/DaycareListTable';
-import { OnboardingModal } from './components/shell/OnboardingModal';
-import { ParentGuideModal } from './components/shell/ParentGuideModal';
-import { TermsAndPrivacyModal } from './components/shell/TermsAndPrivacyModal';
-import { ApiAndMcpModal } from './components/shell/ApiAndMcpModal';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
 import {
   AddressPin,
@@ -13,9 +9,42 @@ import {
   MapFlyToTarget,
   MapViewportBounds,
 } from './components/map/DaycareMap';
-import { DaycareProfileModal } from './components/daycare/DaycareProfileModal';
-import { ParentReportWizardModal } from './components/crowdsourcing/ParentReportWizardModal';
-import { CorrectionRequestModal } from './components/crowdsourcing/CorrectionRequestModal';
+
+const OnboardingModal = lazy(() =>
+  import('./components/shell/OnboardingModal').then((m) => ({
+    default: m.OnboardingModal,
+  }))
+);
+const ParentGuideModal = lazy(() =>
+  import('./components/shell/ParentGuideModal').then((m) => ({
+    default: m.ParentGuideModal,
+  }))
+);
+const TermsAndPrivacyModal = lazy(() =>
+  import('./components/shell/TermsAndPrivacyModal').then((m) => ({
+    default: m.TermsAndPrivacyModal,
+  }))
+);
+const ApiAndMcpModal = lazy(() =>
+  import('./components/shell/ApiAndMcpModal').then((m) => ({
+    default: m.ApiAndMcpModal,
+  }))
+);
+const DaycareProfileModal = lazy(() =>
+  import('./components/daycare/DaycareProfileModal').then((m) => ({
+    default: m.DaycareProfileModal,
+  }))
+);
+const ParentReportWizardModal = lazy(() =>
+  import('./components/crowdsourcing/ParentReportWizardModal').then((m) => ({
+    default: m.ParentReportWizardModal,
+  }))
+);
+const CorrectionRequestModal = lazy(() =>
+  import('./components/crowdsourcing/CorrectionRequestModal').then((m) => ({
+    default: m.CorrectionRequestModal,
+  }))
+);
 import {
   AutocompleteLocationDto,
   DaycareDetailDto,
@@ -93,6 +122,7 @@ function computeRobustCityBounds(
 
 const DearChildWorkspace: React.FC = () => {
   const [allDaycares, setAllDaycares] = useState<DaycareDetailDto[]>([]);
+  const [isLoadingDaycares, setIsLoadingDaycares] = useState<boolean>(true);
   const [colorMode, setColorMode] = useState<MapColorMode>('relative_price');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -153,22 +183,33 @@ const DearChildWorkspace: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchDaycaresList().then((items) => {
-      setAllDaycares(items);
+    let active = true;
+    fetchDaycaresList()
+      .then((items) => {
+        if (!active) return;
+        setAllDaycares(items);
 
-      // תמיכה בקישור שיתוף ישיר (?daycare=<id>)
-      const params = new URLSearchParams(window.location.search);
-      const sharedDaycareId = params.get('daycare');
-      if (sharedDaycareId) {
-        const found = items.find((it) => it.id === sharedDaycareId);
-        if (found) {
-          setSelectedId(found.id);
-          setFlyToTarget({ lat: found.lat, lon: found.lon, zoom: 18 });
-          handleOpenFullProfile(found);
-          return;
+        // תמיכה בקישור שיתוף ישיר (?daycare=<id>)
+        const params = new URLSearchParams(window.location.search);
+        const sharedDaycareId = params.get('daycare');
+        if (sharedDaycareId) {
+          const found = items.find((it) => it.id === sharedDaycareId);
+          if (found) {
+            setSelectedId(found.id);
+            setFlyToTarget({ lat: found.lat, lon: found.lon, zoom: 18 });
+            handleOpenFullProfile(found);
+            return;
+          }
         }
-      }
-    });
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoadingDaycares(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // הקלדה בשורת החיפוש (Autocomplete) לא מסננת או מעלימה גנים מהמפה ומהרשימה בזמן ההקלדה — רק בחירה או פילטרים מסננים
@@ -437,6 +478,8 @@ const DearChildWorkspace: React.FC = () => {
           {/* חצי ימני ב-RTL: הטבלה הנגישה (ת"י 5568 AA) וכרטיס הגן הנפתח */}
           <DaycareListTable
             items={tableItems}
+            isLoading={isLoadingDaycares}
+            isPreSorted={true}
             selectedId={selectedId}
             hoveredId={hoveredId}
             cityMedianPriceNis={areaMedianPriceNis}
@@ -488,7 +531,9 @@ const DearChildWorkspace: React.FC = () => {
             className="mobile-toggle-total-badge"
             title="מספר המסגרות המוצגות כעת"
           >
-            {tableItems.length.toLocaleString()}
+            {isLoadingDaycares && tableItems.length === 0
+              ? 'טוען...'
+              : tableItems.length.toLocaleString()}
           </span>
           <button
             type="button"
@@ -520,64 +565,74 @@ const DearChildWorkspace: React.FC = () => {
         </div>
       </main>
 
-      {/* כרטיס גן מלא — נשאר פתוח מתחת למודאלי הדיווח/תיקון כך ש-Back מחזיר ישירות לכרטיס הגן */}
-      <DaycareProfileModal
-        daycare={profileDaycare}
-        onClose={closeProfileModal}
-        onOpenReportModal={(daycare, initialWithdrawMode = false) => {
-          setReportModalState({
-            open: true,
-            daycare,
-            withdrawMode: initialWithdrawMode,
-          });
-        }}
-        onOpenCorrectionModal={(daycare) => {
-          setCorrectionDaycare(daycare);
-        }}
-      />
+      {/* מודאלים נטענים עצלה (React.lazy) רק בעת פתיחה להקטנת הבאנדל הראשוני */}
+      <Suspense fallback={null}>
+        {profileDaycare && (
+          <DaycareProfileModal
+            daycare={profileDaycare}
+            onClose={closeProfileModal}
+            onOpenReportModal={(daycare, initialWithdrawMode = false) => {
+              setReportModalState({
+                open: true,
+                daycare,
+                withdrawMode: initialWithdrawMode,
+              });
+            }}
+            onOpenCorrectionModal={(daycare) => {
+              setCorrectionDaycare(daycare);
+            }}
+          />
+        )}
 
-      {/* אשף דיווח מחיר ב-60 שניות + Blind Withdraw */}
-      <ParentReportWizardModal
-        open={reportModalState.open}
-        initialDaycare={reportModalState.daycare}
-        allDaycares={allDaycares}
-        initialWithdrawMode={reportModalState.withdrawMode}
-        cityMedianPriceNis={cityMedianPriceNis}
-        onClose={() =>
-          setReportModalState((prev) => ({ ...prev, open: false }))
-        }
-        onReportSubmitted={handleReportSubmitted}
-      />
+        {reportModalState.open && (
+          <ParentReportWizardModal
+            open={reportModalState.open}
+            initialDaycare={reportModalState.daycare}
+            allDaycares={allDaycares}
+            initialWithdrawMode={reportModalState.withdrawMode}
+            cityMedianPriceNis={cityMedianPriceNis}
+            onClose={() =>
+              setReportModalState((prev) => ({ ...prev, open: false }))
+            }
+            onReportSubmitted={handleReportSubmitted}
+          />
+        )}
 
-      {/* מודאל מובנה "מצאתם טעות?" */}
-      <CorrectionRequestModal
-        daycare={correctionDaycare}
-        onClose={() => setCorrectionDaycare(null)}
-      />
+        {correctionDaycare && (
+          <CorrectionRequestModal
+            daycare={correctionDaycare}
+            onClose={() => setCorrectionDaycare(null)}
+          />
+        )}
 
-      {/* מודאל אודות והיכרות */}
-      <OnboardingModal
-        open={onboardingOpen}
-        onCloseAndSearch={() => setOnboardingOpen(false)}
-      />
+        {onboardingOpen && (
+          <OnboardingModal
+            open={onboardingOpen}
+            onCloseAndSearch={() => setOnboardingOpen(false)}
+          />
+        )}
 
-      {/* מודאל מדריך רישוי ופיקוח להורים */}
-      <ParentGuideModal
-        open={parentGuideOpen}
-        onClose={() => setParentGuideOpen(false)}
-      />
+        {parentGuideOpen && (
+          <ParentGuideModal
+            open={parentGuideOpen}
+            onClose={() => setParentGuideOpen(false)}
+          />
+        )}
 
-      {/* מודאל תנאי שימוש ופרטיות (טיוטה) */}
-      <TermsAndPrivacyModal
-        open={termsOpen}
-        onClose={() => setTermsOpen(false)}
-      />
+        {termsOpen && (
+          <TermsAndPrivacyModal
+            open={termsOpen}
+            onClose={() => setTermsOpen(false)}
+          />
+        )}
 
-      {/* מודאל הסבר על Public REST API ושרת MCP */}
-      <ApiAndMcpModal
-        open={apiMcpOpen}
-        onClose={() => setApiMcpOpen(false)}
-      />
+        {apiMcpOpen && (
+          <ApiAndMcpModal
+            open={apiMcpOpen}
+            onClose={() => setApiMcpOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

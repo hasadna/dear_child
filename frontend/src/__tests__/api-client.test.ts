@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DaycareDetailDto,
+  decodeCompactMapPins,
+  decodeCompactUuid,
   fetchAutocompleteLocations,
   fetchDaycareDetails,
   fetchDaycaresList,
@@ -658,5 +660,78 @@ describe('API Client & Backend-to-Frontend DTO Adapter', () => {
     });
     expect(inProgressPin.license_icon_code).toBe('in_progress');
     expect(inProgressPin.license_status).toBe('in_process');
+  });
+
+  it('decodes compact map_pins_compact v2 wire format with full field parity', () => {
+    const flags = 1 | 4 | 8 | 16 | 32 | 64 | 512;
+    const decoded = decodeCompactMapPins({
+      v: 2,
+      dict: {
+        cities: [[5000, 'תל אביב - יפו']],
+        tracks: ['symbol_regulated', 'municipal_tzaharon'],
+        licenses: ['symbol_recognized', 'active_license'],
+        ages: [['0_1', '1_2', '2_3'], ['3_6']],
+      },
+      rows: [
+        [
+          'dc-1',
+          'מעון הורד',
+          0,
+          'ארלוזורוב 5',
+          0,
+          32.085,
+          34.785,
+          0,
+          0,
+          flags,
+          '624957',
+          '9988',
+          2515,
+          3,
+          '₪2,515',
+        ],
+        ['dc-2', 'גן אדמונית', 0, '', 1, 32.16, 34.84, 1, 1, 0],
+      ],
+    });
+
+    expect(decoded).toHaveLength(2);
+    expect(decoded[0]).toMatchObject({
+      id: 'dc-1',
+      name: 'מעון הורד',
+      city_code: 5000,
+      city_name_he: 'תל אביב - יפו',
+      address: 'ארלוזורוב 5',
+      target_age_groups: ['0_1', '1_2', '2_3'],
+      is_subsidized: true,
+      has_official_sanction: true,
+      has_phone: true,
+      includes_friday: true,
+      includes_nutrition: true,
+      shelter_status: 'yes',
+      cameras_0_3_status: 'no',
+      ministry_edu_symbol: '624957',
+      labor_Cross_symbol: '9988',
+      headline_price_nis: 2515,
+      active_reports_count: 3,
+      display_mode: 'median',
+    });
+
+    expect(decoded[1]).toMatchObject({
+      id: 'dc-2',
+      address: 'תל אביב - יפו',
+      target_age_groups: ['3_6'],
+      framework_track: 'municipal_tzaharon',
+      license_status: 'licensed',
+      headline_price_nis: null,
+      display_mode: 'no_price',
+      shelter_status: 'unknown',
+      cameras_0_3_status: 'unknown',
+    });
+
+    // Base64url-encoded 16-byte UUID decodes back to canonical hyphenated UUID
+    expect(decodeCompactUuid('zOZp2Y4wSQq0WIpPRj2dmw')).toBe(
+      'cce669d9-8e30-490a-b458-8a4f463d9d9b'
+    );
+    expect(decodeCompactUuid('dc-1')).toBe('dc-1');
   });
 });

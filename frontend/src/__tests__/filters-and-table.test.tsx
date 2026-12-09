@@ -422,4 +422,52 @@ describe('FiltersBar & DaycareListTable', () => {
 
     fetchMock.mockRestore();
   });
+
+  it('shows a loading indicator and skeleton rows while initial daycares are loading, and empty message once loaded', () => {
+    const { rerender } = render(
+      <DaycareListTable
+        items={[]}
+        isLoading={true}
+        selectedId={null}
+        hoveredId={null}
+        cityMedianPriceNis={null}
+        onSelectId={vi.fn()}
+        onHoverId={vi.fn()}
+        onOpenFullProfile={vi.fn()}
+        onReportForDaycare={vi.fn()}
+        onFlagErrorForDaycare={vi.fn()}
+        onExportExcel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('טוען את מאגר המסגרות...')).toBeInTheDocument();
+    expect(screen.getByText('טוען...')).toBeInTheDocument();
+    expect(document.querySelectorAll('.skeleton-row').length).toBe(6);
+    expect(
+      screen.queryByText('לא נמצאו מסגרות תואמות לסינון הנוכחי.')
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <DaycareListTable
+        items={[]}
+        isLoading={false}
+        selectedId={null}
+        hoveredId={null}
+        cityMedianPriceNis={null}
+        onSelectId={vi.fn()}
+        onHoverId={vi.fn()}
+        onOpenFullProfile={vi.fn()}
+        onReportForDaycare={vi.fn()}
+        onFlagErrorForDaycare={vi.fn()}
+        onExportExcel={vi.fn()}
+      />
+    );
+
+    expect(
+      screen.queryByText('טוען את מאגר המסגרות...')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText('לא נמצאו מסגרות תואמות לסינון הנוכחי.')
+    ).toBeInTheDocument();
+  });
 });
