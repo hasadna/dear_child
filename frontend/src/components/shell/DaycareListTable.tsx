@@ -106,16 +106,10 @@ function formatCompactPriceCell(item: DaycareDetailDto): {
   return { primary, secondary, isMuted: false };
 }
 
-function buildGoogleMapsUrl(item: DaycareDetailDto): string {
-  const query = item.address?.trim()
-    ? `${item.name}, ${item.address}`
-    : `${item.lat},${item.lon}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
-}
-
 /**
- * טבלת המסגרות הנגישה (ת"י 5568 AA) וכרטיס הפרטים המהיר של "ילדי היקר"
- * מסונכרנת דו-כיוונית עם סיכות המפה (Hover & Click) וכוללת פתיחת כרטיס גן מלא.
+ * טבלת המסגרות הנגישה (ת"י 5568 AA) של "ילדי היקר"
+ * מסונכרנת דו-כיוונית עם סיכות המפה (Hover & Click) ופותחת ישירות בלחיצה אחת את כרטיס הגן המלא.
+ * (קוד הכרטיס הנפתח הקודם נשמר ב-LegacyInlineDaycareCard.tsx ללא עלות זמן ריצה.)
  */
 export const DaycareListTable: React.FC<DaycareListTableProps> = ({
   items,
@@ -125,12 +119,9 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
   onSelectId,
   onHoverId,
   onOpenFullProfile,
-  onReportForDaycare,
-  onFlagErrorForDaycare,
   onExportExcel,
 }) => {
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
-  const [sharedId, setSharedId] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<10 | 20 | 50 | 100>(50);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
@@ -223,40 +214,22 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
     }
   }, [selectedId, safePage]);
 
-  const handleShareRow = async (item: DaycareDetailDto) => {
-    const shareUrl = `${window.location.origin}/?daycare=${encodeURIComponent(item.id)}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `${item.name} — ילדי היקר`,
-          text: `${item.name} (${item.address}) — ${item.price_formatted_he}`,
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // cancelled
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setSharedId(item.id);
-      setTimeout(() => setSharedId(null), 2200);
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <div className="app-item-list-container">
       <div className="area-summary-bar">
-        <span>
-          חציון מחיר באזור:{' '}
-          <strong>
-            {cityMedianPriceNis !== null
-              ? `₪${cityMedianPriceNis.toLocaleString()}`
-              : '-'}
-          </strong>
-        </span>
+        <div className="area-summary-left">
+          <span className="summary-total-badge" title="מספר המסגרות המוצגות">
+            {items.length.toLocaleString()}
+          </span>
+          <span>
+            חציון מחיר באזור:{' '}
+            <strong>
+              {cityMedianPriceNis !== null
+                ? `₪${cityMedianPriceNis.toLocaleString()}`
+                : '-'}
+            </strong>
+          </span>
+        </div>
         <button
           type="button"
           className="export-btn"
@@ -275,9 +248,6 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
         <table className="app-table" aria-label="רשימת מעונות וגני ילדים">
           <thead>
             <tr>
-              <th scope="col">
-                <div className="total-tag">{items.length}</div>
-              </th>
               <th scope="col">שם וכתובת</th>
               <th scope="col">גיל</th>
               <th scope="col">
@@ -308,231 +278,72 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
               const priceCell = formatCompactPriceCell(item);
 
               return (
-                <React.Fragment key={item.id}>
-                  <tr
-                    data-daycare-id={item.id}
-                    className={`item-row ${isSelected ? 'active' : ''} ${
-                      isHovered ? 'hovered' : ''
-                    }`}
-                    onMouseEnter={() => onHoverId(item.id)}
-                    onMouseLeave={() => onHoverId(null)}
-                    onClick={() => onSelectId(isSelected ? null : item.id)}
-                  >
-                    <td>
-                      <div className="toggle-circle" aria-hidden="true">
-                        <svg
-                          width="10"
-                          height="7"
-                          viewBox="0 0 10 7"
-                          fill="none"
-                          xmlns="http://www.w3.org/2000/svg"
+                <tr
+                  key={item.id}
+                  data-daycare-id={item.id}
+                  className={`item-row ${isSelected ? 'active' : ''} ${
+                    isHovered ? 'hovered' : ''
+                  }`}
+                  onMouseEnter={() => onHoverId(item.id)}
+                  onMouseLeave={() => onHoverId(null)}
+                  onClick={() => {
+                    onSelectId(item.id);
+                    onOpenFullProfile(item);
+                  }}
+                >
+                  <td>
+                    <div className="table-name-row">
+                      <strong>{item.name}</strong>
+                      {item.is_subsidized && (
+                        <span
+                          className="subsidized-inline-tag"
+                          title="מסגרת מסובסדת (סמל / רשות)"
                         >
-                          <path
-                            d="M1.17188 6.85156L5 3.02344L8.82812 6.85156L10 5.67969L5 0.679688L0 5.67969L1.17188 6.85156Z"
-                            fill="#053856"
-                          />
-                        </svg>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="table-name-row">
-                        <strong>{item.name}</strong>
-                        {item.is_subsidized && (
-                          <span
-                            className="subsidized-inline-tag"
-                            title="מסגרת מסובסדת (סמל / רשות)"
-                          >
-                            מסובסד
-                          </span>
-                        )}
-                        {item.has_official_sanction && (
-                          <span
-                            className="sanction-inline-tag"
-                            title={
-                              item.official_sanction_text ||
-                              'קיים עיצום כספי רשמי במרשם משרד החינוך'
-                            }
-                          >
-                            ⚠️ עיצום כספי
-                          </span>
-                        )}
-                      </div>
-                      <div className="table-sub-address">{item.address}</div>
-                    </td>
-                    <td>
-                      <span
-                        className="compact-age-pill"
-                        title={item.age_group_label_he}
-                      >
-                        {compactAge}
-                      </span>
-                    </td>
-                    <td>
-                      <div
-                        className={`compact-price-main ${priceCell.isMuted ? 'muted' : ''}`}
-                      >
-                        {priceCell.primary}
-                      </div>
-                      {priceCell.secondary && (
-                        <div className="compact-price-sub">
-                          {priceCell.secondary}
-                        </div>
+                          מסובסד
+                        </span>
                       )}
-                    </td>
-                    <td>
-                      <span
-                        className={`licensing-icon ${item.license_icon_code}`}
-                        title={item.license_status_label_he}
-                        aria-label={item.license_status_label_he}
-                      />
-                    </td>
-                  </tr>
-
-                  {isSelected && (
-                    <tr className="app-details-box">
-                      <td colSpan={5}>
-                        <div className="inner-fields">
-                          {item.activity_hours_summary_he && (
-                            <div className="detail-row">
-                              <i
-                                className="field-icon"
-                                style={{
-                                  backgroundImage: 'url(/icons/icon-clock.svg)',
-                                }}
-                              />
-                              <strong>שעות פעילות:&nbsp;</strong>
-                              <span>{item.activity_hours_summary_he}</span>
-                            </div>
-                          )}
-
-                          {item.benchmark_neighborhood_summary_he && (
-                            <div className="detail-row">
-                              <i
-                                className="field-icon"
-                                style={{
-                                  backgroundImage: 'url(/icons/icon-info.svg)',
-                                }}
-                              />
-                              <strong>השוואה לסביבה:&nbsp;</strong>
-                              <span>
-                                {item.benchmark_neighborhood_summary_he}
-                              </span>
-                            </div>
-                          )}
-
-                          {item.yoy_trend_summary_he && (
-                            <div className="detail-row">
-                              <i
-                                className="field-icon"
-                                style={{
-                                  backgroundImage: 'url(/icons/icon-info.svg)',
-                                }}
-                              />
-                              <strong>היסטוריית מחירים:&nbsp;</strong>
-                              <span>{item.yoy_trend_summary_he}</span>
-                            </div>
-                          )}
-
-                          {item.phone_official && (
-                            <div className="detail-row">
-                              <i
-                                className="field-icon"
-                                style={{
-                                  backgroundImage: 'url(/icons/icon-phone.svg)',
-                                }}
-                              />
-                              <strong>טלפון:&nbsp;</strong>
-                              <a
-                                href={`tel:${item.phone_official}`}
-                                className="quick-action-link"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {item.phone_official}
-                              </a>
-                            </div>
-                          )}
-
-                          <div className="detail-row">
-                            <i
-                              className="field-icon"
-                              style={{
-                                backgroundImage: 'url(/icons/icon-address.svg)',
-                              }}
-                            />
-                            <strong>כתובת:&nbsp;</strong>
-                            <a
-                              href={buildGoogleMapsUrl(item)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="quick-action-link"
-                              title="פתיחה ב-Google Maps"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {item.address} ↗
-                            </a>
-                          </div>
-                        </div>
-
-                        <div className="bookend">
-                          <button
-                            type="button"
-                            className="bookend-btn primary"
-                            onClick={() => onOpenFullProfile(item)}
-                          >
-                            📊 כרטיס גן מלא
-                          </button>
-                          <button
-                            type="button"
-                            className="bookend-btn"
-                            onClick={() => onReportForDaycare(item)}
-                          >
-                            + דווחו / עדכנו מחיר
-                          </button>
-                          <button
-                            type="button"
-                            className="bookend-btn"
-                            onClick={() => onFlagErrorForDaycare(item)}
-                          >
-                            🚩 מצאתם טעות?
-                          </button>
-                          <button
-                            type="button"
-                            className={`bookend-icon-btn ${sharedId === item.id ? 'copied' : ''}`}
-                            aria-label="שיתוף"
-                            title={
-                              sharedId === item.id
-                                ? 'הקישור הועתק!'
-                                : 'שיתוף קישור לגן'
-                            }
-                            onClick={() => handleShareRow(item)}
-                          >
-                            {sharedId === item.id ? (
-                              '✓'
-                            ) : (
-                              <svg
-                                width="15"
-                                height="15"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <circle cx="18" cy="5" r="3" />
-                                <circle cx="6" cy="12" r="3" />
-                                <circle cx="18" cy="19" r="3" />
-                                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                              </svg>
-                            )}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                      {item.has_official_sanction && (
+                        <span
+                          className="sanction-inline-tag"
+                          title={
+                            item.official_sanction_text ||
+                            'קיים עיצום כספי רשמי במרשם משרד החינוך'
+                          }
+                        >
+                          ⚠️ עיצום כספי
+                        </span>
+                      )}
+                    </div>
+                    <div className="table-sub-address">{item.address}</div>
+                  </td>
+                  <td>
+                    <span
+                      className="compact-age-pill"
+                      title={item.age_group_label_he}
+                    >
+                      {compactAge}
+                    </span>
+                  </td>
+                  <td>
+                    <div
+                      className={`compact-price-main ${priceCell.isMuted ? 'muted' : ''}`}
+                    >
+                      {priceCell.primary}
+                    </div>
+                    {priceCell.secondary && (
+                      <div className="compact-price-sub">
+                        {priceCell.secondary}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <span
+                      className={`licensing-icon ${item.license_icon_code}`}
+                      title={item.license_status_label_he}
+                      aria-label={item.license_status_label_he}
+                    />
+                  </td>
+                </tr>
               );
             })}
           </tbody>

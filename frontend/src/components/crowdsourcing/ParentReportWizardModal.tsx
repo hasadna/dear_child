@@ -560,7 +560,7 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
 
   return (
     <div
-      className="app-dialog-overlay"
+      className="app-dialog-overlay nested-child-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="wizard-modal-title"

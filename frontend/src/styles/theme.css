@@ -2930,10 +2930,10 @@ bdi {
     font-size: 12.5px;
   }
 
-  /* שמירת עמודת הרישוי (אייקון 20px) גלויה גם במובייל עם רוחב קומפקטי */
-  .app-table thead tr th:nth-child(5),
-  .app-table tbody tr.item-row td:nth-child(5) {
-    width: 34px;
+  /* שמירת עמודת הרישוי (עמודה 4, אייקון 20px) גלויה גם במובייל עם רוחב קומפקטי */
+  .app-table thead tr th:nth-child(4),
+  .app-table tbody tr.item-row td:nth-child(4) {
+    width: 36px;
     padding: 4px 3px;
     text-align: center;
   }
@@ -5353,26 +5353,15 @@ bdi {
   box-shadow: 0 -4px 12px rgba(5, 56, 86, 0.08);
 }
 
-/* הקטנת עמודה ראשונה וגובה שורות הגנים במובייל לניצול מרחב מיטבי */
+/* הקטנת גובה שורות הגנים במובייל לניצול מרחב מיטבי (טבלה בת 4 עמודות: שם, גיל, מחיר, רישוי) */
 @media (max-width: 767px) {
   .app-table thead tr th {
-    padding: 4px 4px !important;
+    padding: 4px 5px !important;
     font-size: 11.5px !important;
   }
 
-  .app-table thead tr th:first-child,
-  .app-table tbody tr.item-row td:first-child {
-    width: 24px;
-    padding: 4px 2px !important;
-    text-align: center;
-  }
-
-  .app-table thead tr th:first-child .total-tag {
-    display: none;
-  }
-
   .app-table tbody tr.item-row td {
-    padding: 5px 5px !important;
+    padding: 5px 6px !important;
     font-size: 12px;
   }
 
@@ -5386,22 +5375,22 @@ bdi {
    Alignment, Ultra-Compact Expanded Card & Clear Horizontal/Vertical Scroll Cues
    ========================================================================== */
 
-/* יישור מדויק של כותרות הטבלה מעל העמודות שלהן (גיל, מחיר, רישוי ממורכזים) */
-.app-table thead tr th:nth-child(2),
-.app-table tbody tr.item-row td:nth-child(2) {
+/* יישור מדויק של כותרות הטבלה מעל העמודות שלהן (1=שם ימינה; 2=גיל, 3=מחיר, 4=רישוי ממורכזים) */
+.app-table thead tr th:nth-child(1),
+.app-table tbody tr.item-row td:nth-child(1) {
   text-align: right;
 }
 
+.app-table thead tr th:nth-child(2),
+.app-table tbody tr.item-row td:nth-child(2),
 .app-table thead tr th:nth-child(3),
 .app-table tbody tr.item-row td:nth-child(3),
 .app-table thead tr th:nth-child(4),
-.app-table tbody tr.item-row td:nth-child(4),
-.app-table thead tr th:nth-child(5),
-.app-table tbody tr.item-row td:nth-child(5) {
+.app-table tbody tr.item-row td:nth-child(4) {
   text-align: center;
 }
 
-.app-table thead tr th:nth-child(4) .header-price-line {
+.app-table thead tr th:nth-child(3) .header-price-line {
   justify-content: center;
 }
 
@@ -5631,4 +5620,328 @@ bdi {
 .app-table-scroll::-webkit-scrollbar-thumb {
   background: rgba(5, 56, 86, 0.45);
   border-radius: 4px;
+}
+
+/* מונה תוצאות בסרגל הסיכום בדסקטופ (לאחר הסרת עמודת החץ מהטבלה) */
+.area-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.summary-total-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background-color: var(--color-night);
+  color: var(--color-white);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* מודאלי משנה (דיווח מחיר / מצאתם טעות?) מעל כרטיס הגן המלא (.app-dialog-overlay הוא z-index: 2000) */
+.app-dialog-overlay.nested-child-overlay {
+  z-index: 2200;
+}
+
+/* כרטיס גן מלא עם פס פעולות קבוע (sticky footer) בכל הרזולוציות */
+.profile-modal-card.profile-modal-with-sticky-footer {
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+}
+
+.profile-modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 20px 26px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-sticky-footer {
+  flex-shrink: 0;
+  background-color: var(--color-white);
+  border-top: 1px solid var(--color-gray-1);
+  padding: 10px 24px;
+  box-shadow: 0 -4px 14px rgba(5, 56, 86, 0.08);
+}
+
+.profile-sticky-footer .profile-actions-bar.unified-row {
+  margin: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.profile-sticky-footer .profile-action-btn.primary {
+  height: 38px;
+  padding: 0 18px;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.profile-secondary-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.profile-sticky-footer .profile-action-btn.secondary,
+.profile-sticky-footer .profile-action-btn.outline {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .profile-modal-scroll-body {
+    padding: 12px 12px 10px;
+    gap: 10px;
+  }
+
+  .profile-sticky-footer {
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .profile-sticky-footer .profile-actions-bar.unified-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .profile-sticky-footer .profile-action-btn.primary {
+    width: 100%;
+    height: 38px;
+    font-size: 13.5px;
+    justify-content: center;
+  }
+
+  .profile-secondary-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .profile-sticky-footer .profile-action-btn.secondary,
+  .profile-sticky-footer .profile-action-btn.outline {
+    flex: 1 1 auto;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+    justify-content: center;
+  }
+
+  .profile-sticky-footer .profile-share-icon-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   Co-Located Multi-Daycare Map Stack Pin & Scrollable Picker Popover
+   ========================================================================== */
+.price-pill-marker.co-located-stack-pin {
+  background: linear-gradient(135deg, #053856 0%, #0f766e 100%);
+  color: var(--color-white);
+  border: 2px solid var(--color-white);
+  box-shadow: 0 3px 10px rgba(5, 56, 86, 0.36), 3px 3px 0 rgba(15, 118, 110, 0.38);
+  font-weight: 700;
+}
+
+.price-pill-marker.co-located-stack-pin:hover {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow: 0 4px 14px rgba(5, 56, 86, 0.44), 3px 3px 0 rgba(15, 118, 110, 0.48);
+}
+
+.colocated-picker-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 950;
+  background-color: rgba(5, 24, 40, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.colocated-picker-card {
+  width: min(360px, 100%);
+  max-height: min(320px, calc(100% - 16px));
+  background-color: var(--color-white);
+  border-radius: 14px;
+  border: 1px solid var(--color-gray-1);
+  box-shadow: 0 12px 32px rgba(5, 56, 86, 0.32);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  direction: rtl;
+}
+
+.colocated-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background-color: #f0f7fa;
+  border-bottom: 1px solid var(--color-gray-1);
+  font-size: 13px;
+  color: var(--color-night);
+  flex-shrink: 0;
+}
+
+.colocated-picker-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(5, 56, 86, 0.22);
+  background-color: var(--color-white);
+  color: var(--color-night);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.colocated-picker-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.colocated-picker-list::-webkit-scrollbar {
+  -webkit-appearance: none;
+  display: block;
+  width: 6px;
+}
+
+.colocated-picker-list::-webkit-scrollbar-track {
+  background: rgba(5, 56, 86, 0.08);
+}
+
+.colocated-picker-list::-webkit-scrollbar-thumb {
+  background: rgba(5, 56, 86, 0.45);
+  border-radius: 4px;
+}
+
+.colocated-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid var(--color-gray-1);
+  background-color: var(--color-white);
+  cursor: pointer;
+  text-align: right;
+  transition: background-color 0.12s ease;
+}
+
+.colocated-picker-item:last-child {
+  border-bottom: none;
+}
+
+.colocated-picker-item:hover,
+.colocated-picker-item.active {
+  background-color: var(--color-green-50);
+}
+
+.colocated-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.colocated-item-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.colocated-item-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-night);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colocated-item-addr {
+  font-size: 11px;
+  color: var(--color-gray-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colocated-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.colocated-item-price {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-night);
+  white-space: nowrap;
+}
+
+.colocated-item-price.muted {
+  color: var(--color-gray-3);
+  font-weight: 500;
+  font-size: 11px;
+}
+
+@media (max-width: 767px) {
+  .colocated-picker-backdrop {
+    padding: 8px;
+  }
+
+  .colocated-picker-card {
+    max-height: calc(100% - 10px);
+  }
+
+  .colocated-picker-header {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+
+  .colocated-picker-item {
+    padding: 7px 10px;
+  }
+
+  .colocated-item-name {
+    font-size: 12.5px;
+  }
 }

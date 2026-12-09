@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader, MapColorMode } from './components/shell/AppHeader';
 import { ActiveFilters, FiltersBar } from './components/shell/FiltersBar';
 import { DaycareListTable } from './components/shell/DaycareListTable';
@@ -135,11 +135,19 @@ const DearChildWorkspace: React.FC = () => {
     hasPriceOnly: false,
   });
 
-  // פתיחת כרטיס גן מלא עם טעינת נתוני 5 הבלוקים מה-Backend
+  const activeProfileIdRef = useRef<string | null>(null);
+
+  const closeProfileModal = () => {
+    activeProfileIdRef.current = null;
+    setProfileDaycare(null);
+  };
+
+  // פתיחת כרטיס גן מלא עם טעינת נתוני 5 הבלוקים מה-Backend (כולל הגנה מפני stale fetch)
   const handleOpenFullProfile = async (daycare: DaycareDetailDto) => {
+    activeProfileIdRef.current = daycare.id;
     setProfileDaycare(daycare);
     const detailed = await fetchDaycareDetails(daycare.id);
-    if (detailed) {
+    if (detailed && activeProfileIdRef.current === daycare.id) {
       setProfileDaycare(detailed);
     }
   };
@@ -236,11 +244,22 @@ const DearChildWorkspace: React.FC = () => {
       }
       if (suggestion.daycare_id) {
         setSelectedId(suggestion.daycare_id);
+        const found = allDaycares.find((d) => d.id === suggestion.daycare_id);
+        if (found) {
+          void handleOpenFullProfile(found);
+        } else {
+          activeProfileIdRef.current = suggestion.daycare_id;
+          const detailed = await fetchDaycareDetails(suggestion.daycare_id);
+          if (detailed && activeProfileIdRef.current === suggestion.daycare_id) {
+            setProfileDaycare(detailed);
+          }
+        }
       }
       return;
     }
 
     if (suggestion.kind === 'city') {
+      setSelectedId(null);
       setAddressPin(null);
       setFilters((prev) => ({ ...prev, searchTerm: '' }));
       const cityDaycares = allDaycares.filter(
@@ -265,6 +284,7 @@ const DearChildWorkspace: React.FC = () => {
     }
 
     // כתובת מדויקת או רחוב: מפענחים קואורדינטה מדויקת, מציבים סמן בית + רדיוס, ומכוונים את המפה בדיוק להכיל את הרדיוס + שוליים קלים
+    setSelectedId(null);
     setFilters((prev) => ({ ...prev, searchTerm: '' }));
     const geocoded = await geocodeFreeAddress(
       suggestion.label_he,
@@ -287,6 +307,7 @@ const DearChildWorkspace: React.FC = () => {
   const handleSearchFreeAddress = async (addressQuery: string) => {
     const geocoded = await geocodeFreeAddress(addressQuery);
     if (geocoded) {
+      setSelectedId(null);
       setFilters((prev) => ({ ...prev, searchTerm: '' }));
       setAddressPin({
         label: geocoded.label_he,
@@ -336,6 +357,35 @@ const DearChildWorkspace: React.FC = () => {
     }
   };
 
+  // בדסקטופ: לחיצה על Esc כשאין אף חלון פתוח מבטלת את הסימון של הגן הנבחר
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(profileDaycare) ||
+      reportModalState.open ||
+      Boolean(correctionDaycare) ||
+      onboardingOpen ||
+      parentGuideOpen ||
+      termsOpen ||
+      apiMcpOpen;
+    if (!selectedId || anyModalOpen) return;
+    const handleEscClearSelection = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', handleEscClearSelection);
+    return () => window.removeEventListener('keydown', handleEscClearSelection);
+  }, [
+    selectedId,
+    profileDaycare,
+    reportModalState.open,
+    correctionDaycare,
+    onboardingOpen,
+    parentGuideOpen,
+    termsOpen,
+    apiMcpOpen,
+  ]);
+
   // ייצוא תוצאות החיפוש לקובץ Excel מעוצב (.xlsx) בעברית (RTL)
   const handleExportExcel = () => {
     void downloadDaycaresExcel(tableItems);
@@ -376,7 +426,10 @@ const DearChildWorkspace: React.FC = () => {
               : null
           }
           onAddressRadiusChange={handleAddressRadiusChange}
-          onClearAddressFilter={() => setAddressPin(null)}
+          onClearAddressFilter={() => {
+            setAddressPin(null);
+            setSelectedId(null);
+          }}
           resultsCount={tableItems.length}
         />
 
@@ -467,12 +520,11 @@ const DearChildWorkspace: React.FC = () => {
         </div>
       </main>
 
-      {/* כרטיס גן מלא ב-5 בלוקים */}
+      {/* כרטיס גן מלא — נשאר פתוח מתחת למודאלי הדיווח/תיקון כך ש-Back מחזיר ישירות לכרטיס הגן */}
       <DaycareProfileModal
         daycare={profileDaycare}
-        onClose={() => setProfileDaycare(null)}
+        onClose={closeProfileModal}
         onOpenReportModal={(daycare, initialWithdrawMode = false) => {
-          setProfileDaycare(null);
           setReportModalState({
             open: true,
             daycare,
@@ -480,7 +532,6 @@ const DearChildWorkspace: React.FC = () => {
           });
         }}
         onOpenCorrectionModal={(daycare) => {
-          setProfileDaycare(null);
           setCorrectionDaycare(daycare);
         }}
       />

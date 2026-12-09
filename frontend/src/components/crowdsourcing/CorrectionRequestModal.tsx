@@ -103,7 +103,7 @@ export const CorrectionRequestModal: React.FC<CorrectionRequestModalProps> = ({
 
   return (
     <div
-      className="app-dialog-overlay"
+      className="app-dialog-overlay nested-child-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="correction-modal-title"

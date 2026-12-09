@@ -3,19 +3,41 @@ import { useEffect, useRef } from 'react';
 interface ModalStackEntry {
   id: number;
   close: () => void;
+  closeFromPopState: () => void;
 }
 
 let nextModalId = 1;
 const openModalStack: ModalStackEntry[] = [];
+let globalListenersAttached = false;
+
+function handleGlobalKeyDown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return;
+  const top = openModalStack[openModalStack.length - 1];
+  if (!top) return;
+  event.stopPropagation();
+  top.close();
+}
+
+function handleGlobalPopState(): void {
+  const top = openModalStack[openModalStack.length - 1];
+  if (!top) return;
+  top.closeFromPopState();
+}
+
+function ensureGlobalListeners(): void {
+  if (globalListenersAttached || typeof window === 'undefined') return;
+  window.addEventListener('keydown', handleGlobalKeyDown);
+  window.addEventListener('popstate', handleGlobalPopState);
+  globalListenersAttached = true;
+}
 
 /**
- * Hook משותף לסגירת כל החלונות, הדיאלוגים והתפריטים באפליקציה:
- * 1. בלחיצה על מקש Esc (סוגר תמיד רק את החלון העליון ביותר).
- * 2. בלחיצה על כפתור Back בדפדפן / בטלפון (סוגר את החלון במקום לצאת מהאתר).
+ * Hook משותף לסגירת כל החלונות, הדיאלוגים והתפריטים באפליקציה (כולל מודאלים מקוננים):
+ * 1. בלחיצה על מקש Esc (סוגר תמיד רק את החלון העליון ביותר במחסנית).
+ * 2. בלחיצה על כפתור Back בדפדפן / בטלפון (סוגר רק את החלון העליון ביותר — למשל מדיווח מחיר חוזר לכרטיס הגן, ובלחיצה נוספת סוגר את כרטיס הגן).
  *
- * הערה קריטית: בעת סגירה תוכניתית (כגון בחירת פריט בתפריט שפותח מיד מודאל אחר),
- * אנו מנקים את ה-state ב-replaceState בלבד ולא קוראים ל-history.back() האסינכרוני,
- * כדי שלא יירה popstate מאוחר שיסגור את המודאל החדש שזה עתה נפתח.
+ * הערה קריטית: מנגנון Dispatcher גלובלי יחיד מבטיח שבכל אירוע Back/Esc נסגר לכל היותר חלון אחד,
+ * ובעת סגירה תוכניתית (X/שליחה) מסמנים replaceState בלבד ללא history.back() אסינכרוני.
  */
 export function useModalDismiss(isOpen: boolean, onClose: () => void): void {
   const onCloseRef = useRef(onClose);
@@ -24,6 +46,8 @@ export function useModalDismiss(isOpen: boolean, onClose: () => void): void {
   useEffect(() => {
     if (!isOpen) return;
 
+    ensureGlobalListeners();
+
     const modalId = nextModalId++;
     let closedByPopState = false;
     let pushedHistory = false;
@@ -31,6 +55,10 @@ export function useModalDismiss(isOpen: boolean, onClose: () => void): void {
     const entry: ModalStackEntry = {
       id: modalId,
       close: () => onCloseRef.current(),
+      closeFromPopState: () => {
+        closedByPopState = true;
+        onCloseRef.current();
+      },
     };
     openModalStack.push(entry);
 
@@ -57,29 +85,7 @@ export function useModalDismiss(isOpen: boolean, onClose: () => void): void {
       }
     }
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const top = openModalStack[openModalStack.length - 1];
-      if (!top || top.id !== modalId) return;
-      event.stopPropagation();
-      onCloseRef.current();
-    };
-
-    const handlePopState = () => {
-      const top = openModalStack[openModalStack.length - 1];
-      if (!top || top.id !== modalId) return;
-      if (window.history.state?.__yhModalId === modalId) return;
-      closedByPopState = true;
-      onCloseRef.current();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('popstate', handlePopState);
-
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('popstate', handlePopState);
-
       const idx = openModalStack.findIndex((item) => item.id === modalId);
       if (idx !== -1) {
         openModalStack.splice(idx, 1);
@@ -93,8 +99,13 @@ export function useModalDismiss(isOpen: boolean, onClose: () => void): void {
         typeof window.history.replaceState === 'function'
       ) {
         try {
+          const parentTop = openModalStack[openModalStack.length - 1];
           window.history.replaceState(
-            { ...(window.history.state || {}), __yhModalId: null, __yhModalClosed: true },
+            {
+              ...(window.history.state || {}),
+              __yhModalId: parentTop ? parentTop.id : null,
+              __yhModalClosed: !parentTop,
+            },
             ''
           );
         } catch {

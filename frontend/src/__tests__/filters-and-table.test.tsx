@@ -212,37 +212,12 @@ describe('FiltersBar & DaycareListTable', () => {
     expect(screen.getByText('מסובסד')).toBeInTheDocument();
     expect(screen.getByText('⚠️ עיצום כספי')).toBeInTheDocument();
 
-    // Expanded quick card omits official licensing text & MOE symbol (kept in full profile)
-    expect(screen.queryByText(/סטטוס רישוי רשמי/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/סמל מעון \/ מוסד/)).not.toBeInTheDocument();
-
-    // Clickable Google Maps address link & tel phone link
-    const mapsLink = screen.getByRole('link', {
-      name: /ארלוזורוב 42, תל אביב - יפו/,
-    });
-    expect(mapsLink).toHaveAttribute(
-      'href',
-      expect.stringContaining('https://www.google.com/maps/search/')
-    );
-    expect(mapsLink).toHaveAttribute('target', '_blank');
-
-    const phoneLink = screen.getByRole('link', { name: /03-5551234/ });
-    expect(phoneLink).toHaveAttribute('href', 'tel:03-5551234');
-
-    // Concise action buttons + icon-only share button
-    const profileBtn = screen.getByRole('button', { name: /כרטיס גן מלא/ });
-    expect(profileBtn).toHaveTextContent('כרטיס גן מלא');
-    expect(profileBtn).not.toHaveTextContent('השוואה והיסטוריה');
-    fireEvent.click(profileBtn);
+    // Direct 1-click flow: clicking a row selects it AND immediately opens full profile
+    fireEvent.click(screen.getByText('מעון כוכב הצפון'));
+    expect(onSelectId).toHaveBeenCalledWith(SAMPLE_ITEM.id);
     expect(onOpenFullProfile).toHaveBeenCalledWith(SAMPLE_ITEM);
-
-    fireEvent.click(screen.getByRole('button', { name: /דווחו \/ עדכנו מחיר/ }));
-    expect(onReport).toHaveBeenCalledWith(SAMPLE_ITEM);
-
-    fireEvent.click(screen.getByRole('button', { name: /מצאתם טעות/ }));
-    expect(onFlagError).toHaveBeenCalledWith(SAMPLE_ITEM);
-
-    expect(screen.getByRole('button', { name: 'שיתוף' })).toBeInTheDocument();
+    // Inline expandable row is no longer mounted by default (kept in LegacyInlineDaycareCard)
+    expect(screen.queryByRole('button', { name: /כרטיס גן מלא/ })).toBeNull();
 
     const exportBtn = screen.getByRole('button', { name: /ייצוא.*אקסל/ });
     expect(exportBtn).toHaveTextContent('ייצוא לאקסל');

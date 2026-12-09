@@ -262,12 +262,32 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
         // cancelled
       }
     }
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       setCopiedShare(true);
       setTimeout(() => setCopiedShare(false), 2500);
-    } catch {
-      // ignore
     }
   };
 
@@ -281,17 +301,18 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="profile-modal-card">
-        <div className="modal-sticky-close-row">
-          <button
-            type="button"
-            className="modal-close-x-top"
-            aria-label="סגירת כרטיס הגן"
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
+      <div className="profile-modal-card profile-modal-with-sticky-footer">
+        <div className="profile-modal-scroll-body">
+          <div className="modal-sticky-close-row">
+            <button
+              type="button"
+              className="modal-close-x-top"
+              aria-label="סגירת כרטיס הגן"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
 
         {/* 1. כותרת המסגרת: שם הגן במרכז, תגיות משמאל ללא חפיפה, Google Maps, טלפון ופרטי מוסד */}
         <header className="profile-block profile-header-block centered-header">
@@ -805,6 +826,14 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
             </div>
           )}
 
+          <footer className="reliance-disclaimer-box quiet-disclaimer">
+            {daycare.reliance_disclaimer_he}
+          </footer>
+        </section>
+        </div>
+
+        {/* פס פעולות קבוע בתחתית הכרטיס — זמין תמיד בלי גלילה בדסקטופ ובטלפון */}
+        <div className="profile-sticky-footer">
           <div className="profile-actions-bar unified-row">
             <button
               type="button"
@@ -813,55 +842,53 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
             >
               + דווחו / עדכנו מחיר
             </button>
-            <button
-              type="button"
-              className="profile-action-btn secondary"
-              onClick={() => onOpenReportModal(daycare, true)}
-            >
-              🗑️ ביטול דיווח
-            </button>
-            <button
-              type="button"
-              className="profile-action-btn outline"
-              onClick={() => onOpenCorrectionModal(daycare)}
-            >
-              🚩 מצאתם טעות?
-            </button>
-            <button
-              type="button"
-              className={`profile-share-icon-btn ${copiedShare ? 'copied' : ''}`}
-              aria-label="שיתוף"
-              title={copiedShare ? 'הקישור הועתק!' : 'שיתוף כרטיס הגן'}
-              onClick={handleShareDaycare}
-            >
-              {copiedShare ? (
-                '✓'
-              ) : (
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="18" cy="5" r="3" />
-                  <circle cx="6" cy="12" r="3" />
-                  <circle cx="18" cy="19" r="3" />
-                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                </svg>
-              )}
-            </button>
+            <div className="profile-secondary-actions">
+              <button
+                type="button"
+                className="profile-action-btn outline"
+                onClick={() => onOpenCorrectionModal(daycare)}
+              >
+                🚩 מצאתם טעות?
+              </button>
+              <button
+                type="button"
+                className="profile-action-btn secondary"
+                onClick={() => onOpenReportModal(daycare, true)}
+              >
+                🗑️ ביטול דיווח
+              </button>
+              <button
+                type="button"
+                className={`profile-share-icon-btn ${copiedShare ? 'copied' : ''}`}
+                aria-label="שיתוף"
+                title={copiedShare ? 'הקישור הועתק!' : 'שיתוף כרטיס הגן'}
+                onClick={handleShareDaycare}
+              >
+                {copiedShare ? (
+                  '✓'
+                ) : (
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
-
-          <footer className="reliance-disclaimer-box quiet-disclaimer">
-            {daycare.reliance_disclaimer_he}
-          </footer>
-        </section>
+        </div>
       </div>
     </div>
   );

@@ -1,9 +1,13 @@
+import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CorrectionRequestModal } from '../components/crowdsourcing/CorrectionRequestModal';
 import { ParentReportWizardModal } from '../components/crowdsourcing/ParentReportWizardModal';
+import { DaycareProfileModal } from '../components/daycare/DaycareProfileModal';
 import { DaycareMap } from '../components/map/DaycareMap';
 import { DaycareListTable } from '../components/shell/DaycareListTable';
 import { ActiveFilters, FiltersBar } from '../components/shell/FiltersBar';
+import { LegacyInlineDaycareCard } from '../components/shell/LegacyInlineDaycareCard';
 import {
   DaycareDetailDto,
   formatDaycareDisplayName,
@@ -403,5 +407,104 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
       })
     );
     expect(chipsRow.className).not.toContain('mobile-expanded');
+  });
+
+  it('supports nested Back navigation (Profile -> Report/Correction -> Back returns to Profile -> Back closes Profile) on mobile and desktop', () => {
+    const sample = makeMockDaycare(1);
+
+    const NestedHarness: React.FC = () => {
+      const [profileOpen, setProfileOpen] = useState(true);
+      const [reportOpen, setReportOpen] = useState(false);
+      const [corrOpen, setCorrOpen] = useState(false);
+
+      return (
+        <>
+          <DaycareProfileModal
+            daycare={profileOpen ? sample : null}
+            onClose={() => setProfileOpen(false)}
+            onOpenReportModal={() => setReportOpen(true)}
+            onOpenCorrectionModal={() => setCorrOpen(true)}
+          />
+          <ParentReportWizardModal
+            open={reportOpen}
+            initialDaycare={sample}
+            allDaycares={[sample]}
+            cityMedianPriceNis={5000}
+            onClose={() => setReportOpen(false)}
+            onReportSubmitted={vi.fn()}
+          />
+          <CorrectionRequestModal
+            daycare={corrOpen ? sample : null}
+            onClose={() => setCorrOpen(false)}
+          />
+        </>
+      );
+    };
+
+    for (const [w, h] of [
+      [360, 780],
+      [768, 1024],
+      [1440, 900],
+    ]) {
+      setViewportSize(w, h);
+      const { unmount } = render(<NestedHarness />);
+
+      // Profile sticky footer actions are visible
+      expect(
+        screen.getByRole('heading', { name: 'גן דוגמה 1' })
+      ).toBeInTheDocument();
+      const reportBtn = screen.getByRole('button', { name: /\+ דווחו \/ עדכנו מחיר/ });
+      expect(reportBtn).toBeInTheDocument();
+
+      // Open Report modal ON TOP of Profile
+      fireEvent.click(reportBtn);
+      expect(screen.getByLabelText('סגירת טופס דיווח')).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'גן דוגמה 1' })
+      ).toBeInTheDocument();
+
+      // 1st Back press closes ONLY Report modal — returns directly to Profile!
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(screen.queryByLabelText('סגירת טופס דיווח')).toBeNull();
+      expect(
+        screen.getByRole('heading', { name: 'גן דוגמה 1' })
+      ).toBeInTheDocument();
+
+      // Open Correction modal ON TOP of Profile, close via X, then 1 Back closes Profile
+      fireEvent.click(screen.getByRole('button', { name: /מצאתם טעות/ }));
+      expect(screen.getByLabelText('סגירת דיווח על טעות')).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('סגירת דיווח על טעות'));
+      expect(screen.queryByLabelText('סגירת דיווח על טעות')).toBeNull();
+      expect(
+        screen.getByRole('heading', { name: 'גן דוגמה 1' })
+      ).toBeInTheDocument();
+
+      // 1 Back press closes Profile cleanly (no double-Back needed!)
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(screen.queryByRole('heading', { name: 'גן דוגמה 1' })).toBeNull();
+
+      unmount();
+    }
+  });
+
+  it('keeps LegacyInlineDaycareCard preserved and functional in the repository', () => {
+    const sample = makeMockDaycare(2);
+    const onOpenFullProfile = vi.fn();
+    render(
+      <table>
+        <tbody>
+          <LegacyInlineDaycareCard
+            item={sample}
+            sharedId={null}
+            onOpenFullProfile={onOpenFullProfile}
+            onReportForDaycare={vi.fn()}
+            onFlagErrorForDaycare={vi.fn()}
+            onShareRow={vi.fn()}
+          />
+        </tbody>
+      </table>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /כרטיס גן מלא/ }));
+    expect(onOpenFullProfile).toHaveBeenCalledWith(sample);
   });
 });
