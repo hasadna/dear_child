@@ -295,8 +295,8 @@ export async function seedBaselineDictionaries(
 export interface DynamicCityEntry {
   cityCode: number;
   cityNameHe: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
 }
 
 const DATA_GOV_ISRAEL_CITIES_RESOURCE_ID =
@@ -356,8 +356,8 @@ export async function syncAllIsraelCitiesFromDataGov(
     seenCodes.add(rawCode);
     seenNames.add(rawName);
     const baseline = baselineByCode.get(rawCode);
-    const lat = baseline?.lat ?? 32.0853;
-    const lng = baseline?.lng ?? 34.7818;
+    const lat = baseline?.lat ?? null;
+    const lng = baseline?.lng ?? null;
     const districtHe = String(rec['שם_נפה'] ?? rec['לשכה'] ?? '').trim() || null;
 
     const norm = normalizeCityName(rawName);
@@ -366,11 +366,16 @@ export async function syncAllIsraelCitiesFromDataGov(
       INSERT INTO public.cities (
         city_code, city_name_he, city_name_norm, district_he, geom_centroid
       ) VALUES (
-        $1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)
+        $1, $2, $3, $4,
+        CASE WHEN $5::DOUBLE PRECISION IS NOT NULL AND $6::DOUBLE PRECISION IS NOT NULL
+          THEN ST_SetSRID(ST_MakePoint($5, $6), 4326)
+          ELSE NULL
+        END
       )
       ON CONFLICT (city_code) DO UPDATE SET
         city_name_norm = EXCLUDED.city_name_norm,
         district_he = COALESCE(EXCLUDED.district_he, public.cities.district_he),
+        geom_centroid = COALESCE(public.cities.geom_centroid, EXCLUDED.geom_centroid),
         updated_at = CURRENT_DATE
       `,
       [rawCode, rawName, norm, districtHe, lng, lat]
@@ -380,6 +385,49 @@ export async function syncAllIsraelCitiesFromDataGov(
   }
 
   return { syncedCities, cities };
+}
+
+/**
+ * חישוב ועדכון אוטומטי של סנטרואיד יישוב אמיתי (geom_centroid) ב-public.cities
+ * מתוך המסגרות בעלות הקואורדינטות המדויקות באותו יישוב — מונע זריקת יישובים למרכז ת"א.
+ */
+export async function backfillCityCentroidsFromDaycares(
+  client: pg.PoolClient
+): Promise<number> {
+  const res = await client.query(`
+    WITH real_city_centers AS (
+      SELECT
+        city_code,
+        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ST_Y(geom)) AS med_lat,
+        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ST_X(geom)) AS med_lng
+      FROM public.daycares
+      WHERE is_active_in_registry = TRUE
+        AND is_location_approximated = FALSE
+        AND ST_Y(geom) BETWEEN 29.4 AND 33.4
+        AND ST_X(geom) BETWEEN 34.2 AND 35.9
+        AND NOT (
+          city_code <> 5000
+          AND ABS(ST_Y(geom) - 32.0853) < 0.0002
+          AND ABS(ST_X(geom) - 34.7818) < 0.0002
+        )
+      GROUP BY city_code
+    )
+    UPDATE public.cities c
+    SET
+      geom_centroid = ST_SetSRID(ST_MakePoint(r.med_lng, r.med_lat), 4326),
+      updated_at = CURRENT_DATE
+    FROM real_city_centers r
+    WHERE c.city_code = r.city_code
+      AND (
+        c.geom_centroid IS NULL
+        OR (
+          c.city_code <> 5000
+          AND ABS(ST_Y(c.geom_centroid) - 32.0853) < 0.0002
+          AND ABS(ST_X(c.geom_centroid) - 34.7818) < 0.0002
+        )
+      )
+  `);
+  return res.rowCount || 0;
 }
 
 const DATA_GOV_ISRAEL_STREETS_RESOURCE_ID =

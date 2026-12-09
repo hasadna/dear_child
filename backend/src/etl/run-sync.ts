@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 import { loadConfig } from '../config/env.js';
 import {
+  backfillCityCentroidsFromDaycares,
   DynamicCityEntry,
   seedBaselineDictionaries,
   syncAllIsraelCitiesFromDataGov,
@@ -13,6 +14,7 @@ import {
   MergedOfficialDaycare,
   resolveAndMergeOfficialDaycares,
   upsertMergedDaycaresToDb,
+  validateEtlIntegrity,
 } from './entity-resolution-engine.js';
 import {
   fetchCsvSafely,
@@ -187,21 +189,23 @@ async function loadExistingCitiesFromDb(
   const res = await client.query<{
     city_code: number;
     city_name_he: string;
-    lat: number;
-    lng: number;
+    lat: number | null;
+    lng: number | null;
   }>(
     `SELECT city_code, city_name_he,
-            COALESCE(ST_Y(geom_centroid), 32.0853) AS lat,
-            COALESCE(ST_X(geom_centroid), 34.7818) AS lng
+            ST_Y(geom_centroid) AS lat,
+            ST_X(geom_centroid) AS lng
      FROM public.cities`
   );
   return res.rows.map((r) => ({
     cityCode: Number(r.city_code),
     cityNameHe: r.city_name_he,
-    lat: Number(r.lat),
-    lng: Number(r.lng),
+    lat: r.lat !== null ? Number(r.lat) : null,
+    lng: r.lng !== null ? Number(r.lng) : null,
   }));
 }
+
+const ETL_ADVISORY_LOCK_KEY = 74829103;
 
 /**
  * נקודת כניסה למשימות ה-K8s CronJob של צינור הנתונים (npm run etl:sync — D-38).
@@ -229,8 +233,13 @@ async function main() {
   const sourceReport: Record<string, unknown> = {};
   const errors: string[] = [];
   let runId: string | null = null;
+  let hasAdvisoryLock = false;
 
   try {
+    // נעילת PostgreSQL מבוזרת למניעת ריצות ETL מקבילות שגורמות לכפילויות INSERT
+    await client.query(`SELECT pg_advisory_lock($1)`, [ETL_ADVISORY_LOCK_KEY]);
+    hasAdvisoryLock = true;
+
     // רישום פתיחת ריצה ביומן (אם הטבלה כבר קיימת לאחר מיגרציה 007)
     try {
       const runRes = await client.query<{ run_id: string }>(
@@ -445,7 +454,7 @@ async function main() {
       `[ETL] Resolved ${mergedDaycares.length} canonical official daycares (${sanctionsMatched} with official sanctions) and ${tlvSeedResult.matchedSubmissions.length} intersecting TLV sheet rows.`
     );
 
-    // 4. גיאוקודינג משלים ב-0 ₪ (Nominatim + מטמון DB) לרשומות חסרות קואורדינטות מדויקות
+    // 4. גיאוקודינג משלים ב-0 ₪ (Nominatim + מטמון DB) לרשומות חסרות קואורדינטות מדויקות או סנטרואיד יישוב
     const skipGeocoding = process.env.ETL_SKIP_GEOCODING === 'true';
     const maxGeocode = skipGeocoding
       ? 0
@@ -460,6 +469,12 @@ async function main() {
             cityCode: d.cityCode,
             queryText: `${d.streetNameHe}${d.houseNumberPublic ? ` ${d.houseNumberPublic}` : ''}, ${d.cityNameHe}, ישראל`,
           });
+        } else if (!d.lat || !d.lng) {
+          geoRequests.push({
+            addressKey: `city:${d.cityCode}`,
+            cityCode: d.cityCode,
+            queryText: `${d.cityNameHe}, ישראל`,
+          });
         }
       }
       if (geoRequests.length > 0) {
@@ -473,7 +488,16 @@ async function main() {
             if (hit) {
               d.lat = hit.lat;
               d.lng = hit.lng;
+              d.isLocationApproximated = false;
               d.needsGeocoding = false;
+            }
+          }
+          if (!d.lat || !d.lng) {
+            const cityHit = geoRes.resolved.get(`city:${d.cityCode}`);
+            if (cityHit) {
+              d.lat = cityHit.lat;
+              d.lng = cityHit.lng;
+              d.isLocationApproximated = true;
             }
           }
         }
@@ -484,6 +508,15 @@ async function main() {
           liveHits: geoRes.liveHits,
         };
       }
+    }
+
+    // 4b. ולידציית אינטגריטי אוטומטית על הנתונים המאוחדים לפני הכתיבה ל-DB
+    const integrityAudit = validateEtlIntegrity(mergedDaycares);
+    sourceReport.integrityAudit = integrityAudit;
+    if (!integrityAudit.ok) {
+      console.warn(
+        `[ETL] Data integrity warnings detected: ${integrityAudit.violations.join(', ')}`
+      );
     }
 
     if (process.env.ETL_DRY_RUN === 'true') {
@@ -542,6 +575,17 @@ async function main() {
 
     await client.query('COMMIT');
 
+    // השלמת סנטרואיד יישוב אמיתי ב-public.cities מתוך המסגרות שנטענו (מבטל fallback לת"א ליישובים חדשים)
+    try {
+      const updatedCentroids = await backfillCityCentroidsFromDaycares(client);
+      sourceReport.backfilledCityCentroids = updatedCentroids;
+    } catch (err) {
+      console.warn(
+        '[ETL] Failed backfilling city centroids:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+
     const summary = {
       syncMode,
       durationMs: Date.now() - startedAt,
@@ -590,6 +634,15 @@ async function main() {
     }
     throw err;
   } finally {
+    if (hasAdvisoryLock) {
+      try {
+        await client.query(`SELECT pg_advisory_unlock($1)`, [
+          ETL_ADVISORY_LOCK_KEY,
+        ]);
+      } catch {
+        // ignore unlock error on closed connection
+      }
+    }
     client.release();
     await pool.end();
   }

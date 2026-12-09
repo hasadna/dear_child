@@ -6,9 +6,29 @@ import {
 import {
   CanonicalDaycareCandidate,
   ExternalSourceProvenance,
+  isTelAvivFallbackCoord,
   SanctionRecord,
   sanitizeDaycareDisplayName,
 } from './official-sources-parsers.js';
+
+function isValidIsraelPoint(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= 29.4 &&
+    lat <= 33.4 &&
+    lng >= 34.2 &&
+    lng <= 35.9
+  );
+}
+
+function medianOf(nums: number[]): number {
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
 export interface MergedOfficialDaycare extends CanonicalDaycareCandidate {
   daycareId?: string;
@@ -160,7 +180,7 @@ export function resolveAndMergeOfficialDaycares(
         target.primaryOfficialSource === 'tlv_gis_925' &&
         candidate.primaryOfficialSource !== 'tlv_gis_925'
       ) {
-        target.displayName = candidate.displayName;
+        target.displayName = sanitizeDaycareDisplayName(candidate.displayName);
         target.normalizedName = candidate.normalizedName;
         target.primaryOfficialSource = candidate.primaryOfficialSource;
       }
@@ -178,9 +198,19 @@ export function resolveAndMergeOfficialDaycares(
         target.fullAddressPublic = candidate.fullAddressPublic;
       }
 
+      const candidateHasValidRealCoords =
+        !candidate.isLocationApproximated &&
+        isValidIsraelPoint(candidate.lat, candidate.lng) &&
+        !isTelAvivFallbackCoord(candidate.cityCode, candidate.lat, candidate.lng);
+      const targetHasValidRealCoords =
+        !target.isLocationApproximated &&
+        isValidIsraelPoint(target.lat, target.lng) &&
+        !isTelAvivFallbackCoord(target.cityCode, target.lat, target.lng);
+
       if (
-        !candidate.needsGeocoding &&
-        (target.needsGeocoding ||
+        candidateHasValidRealCoords &&
+        (!targetHasValidRealCoords ||
+          target.needsGeocoding ||
           candidate.primaryOfficialSource === 'tlv_gis_925' ||
           candidate.primaryOfficialSource === 'facilities_datapackage' ||
           candidate.primaryOfficialSource === 'obudget' ||
@@ -188,6 +218,7 @@ export function resolveAndMergeOfficialDaycares(
       ) {
         target.lat = candidate.lat;
         target.lng = candidate.lng;
+        target.isLocationApproximated = false;
         target.needsGeocoding = false;
       }
 
@@ -229,7 +260,12 @@ export function resolveAndMergeOfficialDaycares(
 
       if (candidate.isSubsidizedSymbol) {
         target.isSubsidizedSymbol = true;
-        target.primaryTrack = 'symbol_regulated';
+        const isAge36 =
+          target.ageGroupsSupported.includes('3_6') ||
+          candidate.ageGroupsSupported.includes('3_6') ||
+          target.primaryTrack === 'municipal_tzaharon' ||
+          candidate.primaryTrack === 'municipal_tzaharon';
+        target.primaryTrack = isAge36 ? 'municipal_tzaharon' : 'symbol_regulated';
       }
 
       const alreadyTracked = target.externalSources.some(
@@ -281,7 +317,138 @@ export function resolveAndMergeOfficialDaycares(
     }
   }
 
+  // השלמת סנטרואיד יישוב אמיתי בזיכרון עבור רשומות מקורבות/חסרות קואורדינטה (מונע זריקה למרכז תל אביב)
+  const cityRealPoints = new Map<number, { lats: number[]; lngs: number[] }>();
+  for (const d of mergedList) {
+    if (
+      !d.isLocationApproximated &&
+      isValidIsraelPoint(d.lat, d.lng) &&
+      !isTelAvivFallbackCoord(d.cityCode, d.lat, d.lng)
+    ) {
+      let entry = cityRealPoints.get(d.cityCode);
+      if (!entry) {
+        entry = { lats: [], lngs: [] };
+        cityRealPoints.set(d.cityCode, entry);
+      }
+      entry.lats.push(d.lat);
+      entry.lngs.push(d.lng);
+    }
+  }
+  for (const d of mergedList) {
+    const needsCityCentroid =
+      !isValidIsraelPoint(d.lat, d.lng) ||
+      isTelAvivFallbackCoord(d.cityCode, d.lat, d.lng);
+    if (needsCityCentroid) {
+      const entry = cityRealPoints.get(d.cityCode);
+      if (entry && entry.lats.length > 0) {
+        d.lat = medianOf(entry.lats);
+        d.lng = medianOf(entry.lngs);
+        d.isLocationApproximated = true;
+      }
+    }
+  }
+
   return mergedList;
+}
+
+export interface EtlIntegrityAudit {
+  ok: boolean;
+  totalDaycares: number;
+  violations: string[];
+  stats: {
+    duplicateMoeSymbols: number;
+    duplicateMolSymbols: number;
+    duplicateWelfareSymbols: number;
+    mismatched36Track: number;
+    mismatchedAgeRegime: number;
+    nonTlvOnTlvFallback: number;
+    invalidCoords: number;
+    emptyAgeGroups: number;
+  };
+}
+
+/**
+ * ולידציית אינטגריטי אוטומטית לפני כתיבה ל-DB — מבטיחה שסיווג גילאים, מסלול, רישוי, סמלים וקואורדינטות עקביים לחלוטין.
+ */
+export function validateEtlIntegrity(
+  daycares: MergedOfficialDaycare[]
+): EtlIntegrityAudit {
+  const seenMoe = new Set<string>();
+  const seenMol = new Set<string>();
+  const seenWelfare = new Set<string>();
+  const stats = {
+    duplicateMoeSymbols: 0,
+    duplicateMolSymbols: 0,
+    duplicateWelfareSymbols: 0,
+    mismatched36Track: 0,
+    mismatchedAgeRegime: 0,
+    nonTlvOnTlvFallback: 0,
+    invalidCoords: 0,
+    emptyAgeGroups: 0,
+  };
+
+  for (const d of daycares) {
+    if (d.moeSymbol) {
+      if (seenMoe.has(d.moeSymbol)) stats.duplicateMoeSymbols++;
+      seenMoe.add(d.moeSymbol);
+    }
+    if (d.molSymbol) {
+      if (seenMol.has(d.molSymbol)) stats.duplicateMolSymbols++;
+      seenMol.add(d.molSymbol);
+    }
+    if (d.welfareSymbol) {
+      if (seenWelfare.has(d.welfareSymbol)) stats.duplicateWelfareSymbols++;
+      seenWelfare.add(d.welfareSymbol);
+    }
+    if (!Array.isArray(d.ageGroupsSupported) || d.ageGroupsSupported.length === 0) {
+      stats.emptyAgeGroups++;
+    } else {
+      const only36 = d.ageGroupsSupported.every((g) => g === '3_6');
+      const has36 = d.ageGroupsSupported.includes('3_6');
+      if (only36 && d.primaryTrack === 'symbol_regulated') {
+        stats.mismatched36Track++;
+      }
+      if (only36 && d.licensingRegime === 'daycare_law_0_3') {
+        stats.mismatchedAgeRegime++;
+      }
+      if (
+        !has36 &&
+        (d.licensingRegime === 'schools_law_3_6' ||
+          d.licensingRegime === 'municipal_public')
+      ) {
+        stats.mismatchedAgeRegime++;
+      }
+    }
+    if (isTelAvivFallbackCoord(d.cityCode, d.lat, d.lng)) {
+      stats.nonTlvOnTlvFallback++;
+    }
+    if (!isValidIsraelPoint(d.lat, d.lng)) {
+      stats.invalidCoords++;
+    }
+  }
+
+  const violations: string[] = [];
+  if (stats.duplicateMoeSymbols > 0)
+    violations.push(`duplicateMoeSymbols=${stats.duplicateMoeSymbols}`);
+  if (stats.duplicateMolSymbols > 0)
+    violations.push(`duplicateMolSymbols=${stats.duplicateMolSymbols}`);
+  if (stats.duplicateWelfareSymbols > 0)
+    violations.push(`duplicateWelfareSymbols=${stats.duplicateWelfareSymbols}`);
+  if (stats.mismatched36Track > 0)
+    violations.push(`mismatched36Track=${stats.mismatched36Track}`);
+  if (stats.mismatchedAgeRegime > 0)
+    violations.push(`mismatchedAgeRegime=${stats.mismatchedAgeRegime}`);
+  if (stats.nonTlvOnTlvFallback > 0)
+    violations.push(`nonTlvOnTlvFallback=${stats.nonTlvOnTlvFallback}`);
+  if (stats.emptyAgeGroups > 0)
+    violations.push(`emptyAgeGroups=${stats.emptyAgeGroups}`);
+
+  return {
+    ok: violations.length === 0,
+    totalDaycares: daycares.length,
+    violations,
+    stats,
+  };
 }
 
 /**
@@ -314,7 +481,12 @@ export async function upsertMergedDaycaresToDb(
   let upsertedSourceLinks = 0;
 
   for (const d of daycares) {
-    // חיפוש רשומה קיימת לפי סמלים רשמיים או מזהה חיצוני כדי לא ליצור כפילות ולא לאבד UUID קיים שיש עליו דיווחים
+    const incomingHasValidCoords =
+      isValidIsraelPoint(d.lat, d.lng) &&
+      !isTelAvivFallbackCoord(d.cityCode, d.lat, d.lng);
+    const incomingIsApprox = Boolean(d.isLocationApproximated) || !incomingHasValidCoords;
+
+    // חיפוש רשומה קיימת לפי סמלים רשמיים (כולל welfare_symbol) או מזהה חיצוני כדי לא ליצור כפילות ולא לאבד UUID קיים שיש עליו דיווחים
     const existingRes = await client.query<{ daycare_id: string }>(
       `
       SELECT daycare_id
@@ -324,6 +496,8 @@ export async function upsertMergedDaycaresToDb(
          OR (external_facility_id IS NOT NULL AND external_facility_id = $3)
          OR (obudget_facility_id IS NOT NULL AND obudget_facility_id = $4)
          OR (municipal_gis_id IS NOT NULL AND municipal_gis_id = $5)
+         OR (welfare_symbol IS NOT NULL AND welfare_symbol = $6)
+      ORDER BY is_active_in_registry DESC
       LIMIT 1
       `,
       [
@@ -332,6 +506,7 @@ export async function upsertMergedDaycaresToDb(
         d.externalFacilityId || null,
         d.obudgetFacilityId || null,
         d.municipalGisId || null,
+        d.welfareSymbol || null,
       ]
     );
 
@@ -339,6 +514,9 @@ export async function upsertMergedDaycaresToDb(
 
     if (existingRes.rows.length > 0) {
       daycareId = existingRes.rows[0].daycare_id;
+      const incomingHasMeonot = d.externalSources.some(
+        (s) => s.sourceSystem === 'moe_getmeonot'
+      );
       await client.query(
         `
         UPDATE public.daycares SET
@@ -352,23 +530,53 @@ export async function upsertMergedDaycaresToDb(
           official_registry_name = COALESCE($9, official_registry_name),
           normalized_name = $10,
           age_groups_supported = $11::public.age_group_enum[],
-          primary_track = $12::public.framework_track_enum,
+          primary_track = CASE
+            WHEN '3_6'::public.age_group_enum = ANY($11::public.age_group_enum[])
+              AND ($12::public.framework_track_enum = 'symbol_regulated' OR primary_track = 'municipal_tzaharon')
+              THEN 'municipal_tzaharon'::public.framework_track_enum
+            WHEN (is_subsidized_symbol OR $26)
+              AND NOT ('3_6'::public.age_group_enum = ANY($11::public.age_group_enum[]))
+              AND $12::public.framework_track_enum = 'private_full_day'
+              THEN 'symbol_regulated'::public.framework_track_enum
+            ELSE $12::public.framework_track_enum
+          END,
           licensing_regime = $13::public.licensing_regime_enum,
           city_code = $14,
           city_name_he = $15,
           street_name_he = COALESCE($16, street_name_he),
           house_number_public = COALESCE($17, house_number_public),
-          full_address_public = $18,
-          geom = ST_SetSRID(ST_MakePoint($19, $20), 4326),
+          full_address_public = CASE
+            WHEN $18 = $15 AND full_address_public <> city_name_he AND LENGTH(full_address_public) > LENGTH(city_name_he)
+              THEN full_address_public
+            ELSE $18
+          END,
+          geom = CASE
+            WHEN $32 = TRUE AND ($31 = FALSE OR is_location_approximated = TRUE)
+              THEN ST_SetSRID(ST_MakePoint($19, $20), 4326)
+            ELSE geom
+          END,
+          is_location_approximated = CASE
+            WHEN $32 = TRUE AND $31 = FALSE THEN FALSE
+            ELSE is_location_approximated
+          END,
           operator_entity_name = COALESCE($21, operator_entity_name),
           operator_corp_id = COALESCE($22, operator_corp_id),
           official_phone_public = COALESCE($23, official_phone_public),
           official_capacity = COALESCE($24, official_capacity),
-          license_status = $25::public.license_status_enum,
+          license_status = CASE
+            WHEN $27 = TRUE THEN 'stop_order_active'::public.license_status_enum
+            WHEN has_active_stop_order = TRUE AND $33 = FALSE THEN 'stop_order_active'::public.license_status_enum
+            WHEN (is_subsidized_symbol OR $26) AND $25::public.license_status_enum IN ('active_license', 'municipal_verified')
+              THEN 'symbol_recognized'::public.license_status_enum
+            ELSE $25::public.license_status_enum
+          END,
           is_active_in_registry = TRUE,
-          is_subsidized_symbol = $26,
-          has_active_stop_order = $27,
-          has_official_sanction = $28,
+          is_subsidized_symbol = (is_subsidized_symbol OR $26),
+          has_active_stop_order = CASE
+            WHEN $33 = TRUE THEN $27
+            ELSE (has_active_stop_order OR $27)
+          END,
+          has_official_sanction = (has_official_sanction OR $28),
           official_sanction_date = COALESCE($29::DATE, official_sanction_date),
           official_sanction_text = COALESCE($30, official_sanction_text),
           official_last_checked_at = CURRENT_DATE,
@@ -406,9 +614,16 @@ export async function upsertMergedDaycaresToDb(
           d.hasOfficialSanction,
           d.officialSanctionDate || null,
           d.officialSanctionText || null,
+          incomingIsApprox,
+          incomingHasValidCoords,
+          incomingHasMeonot,
         ]
       );
     } else {
+      if (!incomingHasValidCoords) {
+        // מונע הכנסת רשומה ללא קואורדינטה תקינה בישראל (או על נקודת ת"א שגויה)
+        continue;
+      }
       const insertRes = await client.query<{ daycare_id: string }>(
         `
         INSERT INTO public.daycares (
@@ -416,7 +631,7 @@ export async function upsertMergedDaycaresToDb(
           welfare_symbol, municipal_gis_id, display_name, official_registry_name,
           normalized_name, age_groups_supported, primary_track, licensing_regime,
           city_code, city_name_he, street_name_he, house_number_public,
-          full_address_public, geom, operator_entity_name, operator_corp_id,
+          full_address_public, is_location_approximated, geom, operator_entity_name, operator_corp_id,
           official_phone_public, official_capacity, license_status,
           is_official_source, is_active_in_registry, is_subsidized_symbol,
           has_active_stop_order, has_official_sanction, official_sanction_date,
@@ -426,7 +641,7 @@ export async function upsertMergedDaycaresToDb(
           $5, $6, $7, $8,
           $9, $10::public.age_group_enum[], $11::public.framework_track_enum, $12::public.licensing_regime_enum,
           $13, $14, $15, $16,
-          $17, ST_SetSRID(ST_MakePoint($18, $19), 4326), $20, $21,
+          $17, $31, ST_SetSRID(ST_MakePoint($18, $19), 4326), $20, $21,
           $22, $23, $24::public.license_status_enum,
           TRUE, TRUE, $25,
           $26, $27, $28::DATE,
@@ -464,6 +679,7 @@ export async function upsertMergedDaycaresToDb(
           d.officialSanctionDate || null,
           d.officialSanctionText || null,
           d.primaryOfficialSource,
+          incomingIsApprox,
         ]
       );
       daycareId = insertRes.rows[0].daycare_id;

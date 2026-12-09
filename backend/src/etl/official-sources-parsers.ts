@@ -73,6 +73,7 @@ export interface CanonicalDaycareCandidate {
   fullAddressPublic: string;
   lat: number;
   lng: number;
+  isLocationApproximated?: boolean;
   needsGeocoding?: boolean;
 
   operatorEntityName?: string | null;
@@ -91,13 +92,31 @@ export interface CanonicalDaycareCandidate {
   provenance: ExternalSourceProvenance;
 }
 
+export const TLV_FALLBACK_LAT = 32.0853;
+export const TLV_FALLBACK_LNG = 34.7818;
+
+export function isTelAvivFallbackCoord(
+  cityCode: number,
+  lat: number | null | undefined,
+  lng: number | null | undefined
+): boolean {
+  if (cityCode === 5000) return false;
+  if (lat === null || lat === undefined || lng === null || lng === undefined) {
+    return false;
+  }
+  return (
+    Math.abs(lat - TLV_FALLBACK_LAT) < 0.0002 &&
+    Math.abs(lng - TLV_FALLBACK_LNG) < 0.0002
+  );
+}
+
 const CITY_LOOKUP_BY_NORM = new Map<
   string,
-  { cityCode: number; cityNameHe: string; lat: number; lng: number }
+  { cityCode: number; cityNameHe: string; lat: number | null; lng: number | null }
 >();
 const CITY_LOOKUP_BY_CODE = new Map<
   number,
-  { cityCode: number; cityNameHe: string; lat: number; lng: number }
+  { cityCode: number; cityNameHe: string; lat: number | null; lng: number | null }
 >();
 
 for (const c of BASELINE_ISRAEL_CITIES) {
@@ -110,16 +129,31 @@ const BASELINE_CITY_CODES = new Set(
 );
 
 /**
- * רישום מילון היישובים המלא (שנטען מ-data.gov.il) במנוע הפענוח בזיכרון
+ * רישום מילון היישובים המלא (שנטען מ-data.gov.il) במנוע הפענוח בזיכרון.
+ * מתעלם מסנטרואיד שגוי של תל אביב (32.0853, 34.7818) עבור יישובים שאינם תל אביב.
  */
 export function registerDynamicCities(cities: DynamicCityEntry[]): void {
   for (const c of cities) {
     const norm = normalizeCityName(c.cityNameHe);
-    if (!CITY_LOOKUP_BY_CODE.has(c.cityCode)) {
-      CITY_LOOKUP_BY_CODE.set(c.cityCode, c);
+    const hasRealCentroid =
+      c.lat !== null &&
+      c.lng !== null &&
+      Number.isFinite(c.lat) &&
+      Number.isFinite(c.lng) &&
+      !isTelAvivFallbackCoord(c.cityCode, c.lat, c.lng);
+    const sanitized = {
+      cityCode: c.cityCode,
+      cityNameHe: c.cityNameHe,
+      lat: hasRealCentroid ? c.lat : null,
+      lng: hasRealCentroid ? c.lng : null,
+    };
+    const existingByCode = CITY_LOOKUP_BY_CODE.get(c.cityCode);
+    if (!existingByCode || (existingByCode.lat === null && sanitized.lat !== null)) {
+      CITY_LOOKUP_BY_CODE.set(c.cityCode, sanitized);
     }
-    if (!CITY_LOOKUP_BY_NORM.has(norm)) {
-      CITY_LOOKUP_BY_NORM.set(norm, c);
+    const existingByNorm = CITY_LOOKUP_BY_NORM.get(norm);
+    if (!existingByNorm || (existingByNorm.lat === null && sanitized.lat !== null)) {
+      CITY_LOOKUP_BY_NORM.set(norm, sanitized);
     }
   }
 }
@@ -184,6 +218,11 @@ export function sanitizeDaycareDisplayName(rawName: string): string {
     cleaned = cleaned.slice(1).trim();
   }
 
+  // אם נותר קוד מספרי עם מקף (כגון "200-13" או "21-002" בגני משרד החינוך) — מציגים שם ברור להורה
+  if (/^\d{1,4}[-/]\d{1,4}$/.test(cleaned)) {
+    return `גן ילדים (קוד ${cleaned})`;
+  }
+
   // אם נותר מספר בלבד (למשל "002" או "399" בגני עירייה) — מציגים כ"גן <מספר>"
   if (/^\d+$/.test(cleaned)) {
     return `גן ${cleaned}`;
@@ -209,7 +248,12 @@ function isValidIsraelCoordinate(lat: number, lng: number): boolean {
 export function resolveCityCodeAndName(
   rawCode?: string | number | null,
   rawCityName?: string | null
-): { cityCode: number; cityNameHe: string; defaultLat: number; defaultLng: number } | null {
+): {
+  cityCode: number;
+  cityNameHe: string;
+  defaultLat: number | null;
+  defaultLng: number | null;
+} | null {
   if (rawCityName) {
     const norm = normalizeCityName(rawCityName);
     const byName = CITY_LOOKUP_BY_NORM.get(norm);
@@ -277,8 +321,13 @@ export function parseProcessedFacilitiesCsvRow(
   );
   if (!cityInfo) return null;
 
-  const lat = Number(row.resolved_lat || row.info_lat || 0) || cityInfo.defaultLat;
-  const lng = Number(row.resolved_lng || row.info_lng || 0) || cityInfo.defaultLng;
+  const rawLat = Number(row.resolved_lat || row.info_lat || 0);
+  const rawLng = Number(row.resolved_lng || row.info_lng || 0);
+  const hasGoodCoords =
+    isValidIsraelCoordinate(rawLat, rawLng) &&
+    !isTelAvivFallbackCoord(cityInfo.cityCode, rawLat, rawLng);
+  const lat = hasGoodCoords ? rawLat : (cityInfo.defaultLat ?? 0);
+  const lng = hasGoodCoords ? rawLng : (cityInfo.defaultLng ?? 0);
 
   const displayName = (
     row.resolved_name ||
@@ -365,6 +414,8 @@ export function parseProcessedFacilitiesCsvRow(
     fullAddressPublic: fullAddress,
     lat,
     lng,
+    isLocationApproximated: !hasGoodCoords,
+    needsGeocoding: !hasGoodCoords,
     operatorEntityName: sanitizeOperatorEntityName(rawOwner, null),
     operatorCorpId: null,
     officialPhonePublic: (row.resolved_phone || row.official_moe_phone || row.official_mol_phone || '').trim() || null,
@@ -443,8 +494,10 @@ export function parseMoELicensedDaycareRow(
     streetNameHe: streetRaw ? normalizeStreetName(streetRaw) : null,
     houseNumberPublic: houseNum,
     fullAddressPublic: fullAddress,
-    lat: cityInfo.defaultLat,
-    lng: cityInfo.defaultLng,
+    lat: cityInfo.defaultLat ?? 0,
+    lng: cityInfo.defaultLng ?? 0,
+    isLocationApproximated: true,
+    needsGeocoding: true,
     operatorEntityName: entityName,
     operatorCorpId: corpId,
     officialPhonePublic: phone,
@@ -519,8 +572,11 @@ export function parseMoEMosdotEduRow(
   if (!cityInfo) return null;
 
   const coords = itmToWgs84(Number(row.X), Number(row.Y));
-  const lat = coords?.lat ?? cityInfo.defaultLat;
-  const lng = coords?.lng ?? cityInfo.defaultLng;
+  const hasGoodCoords = Boolean(
+    coords && isValidIsraelCoordinate(coords.lat, coords.lng)
+  );
+  const lat = hasGoodCoords ? coords!.lat : (cityInfo.defaultLat ?? 0);
+  const lng = hasGoodCoords ? coords!.lng : (cityInfo.defaultLng ?? 0);
 
   const isKindergarten3to6 = subKind === 'גן ילדים';
   const legalStatus = (row.TEUR_MAMAD || '').trim();
@@ -547,6 +603,8 @@ export function parseMoEMosdotEduRow(
     fullAddressPublic: cityInfo.cityNameHe,
     lat,
     lng,
+    isLocationApproximated: !hasGoodCoords,
+    needsGeocoding: !hasGoodCoords,
     licenseStatus: 'active_license',
     isSubsidizedSymbol: false,
     hasActiveStopOrder: false,
@@ -588,9 +646,20 @@ export function parseLaborDaycareRow(
 
   const streetRaw = (row['שם רחוב'] || row.Address || '').trim();
   const houseNum = (row['מספר בית'] || '').trim() || null;
-  const fullAddress = streetRaw
-    ? `${streetRaw}${houseNum ? ` ${houseNum}` : ''}, ${cityInfo.cityNameHe}`
-    : cityInfo.cityNameHe;
+  const normStreetCheck = normalizeCityName(streetRaw);
+  const normCityCheck = normalizeCityName(cityInfo.cityNameHe);
+  let fullAddress = cityInfo.cityNameHe;
+  if (streetRaw && normStreetCheck !== normCityCheck) {
+    const streetWithNum =
+      houseNum && !streetRaw.endsWith(houseNum)
+        ? `${streetRaw} ${houseNum}`
+        : streetRaw;
+    fullAddress = normStreetCheck.includes(normCityCheck)
+      ? streetWithNum
+      : `${streetWithNum}, ${cityInfo.cityNameHe}`;
+  } else if (houseNum) {
+    fullAddress = `${cityInfo.cityNameHe} ${houseNum}`;
+  }
 
   const babies = Number(row['תפוסת תינוקות'] || row.NumOfApprovedBabiesPlaces || 0);
   const toddlers = Number(row['תפוסת פעוטות'] || row.NumOfApprovedToddlersPlaces || 0);
@@ -616,8 +685,10 @@ export function parseLaborDaycareRow(
     streetNameHe: streetRaw ? normalizeStreetName(streetRaw) : null,
     houseNumberPublic: houseNum,
     fullAddressPublic: fullAddress,
-    lat: cityInfo.defaultLat,
-    lng: cityInfo.defaultLng,
+    lat: cityInfo.defaultLat ?? 0,
+    lng: cityInfo.defaultLng ?? 0,
+    isLocationApproximated: true,
+    needsGeocoding: true,
     operatorEntityName: orgName,
     operatorCorpId: corpId,
     officialPhonePublic: phone,
@@ -648,8 +719,11 @@ export function parseTlvGisLayer925Row(
   if (!idEsek || !streetRaw) return null;
 
   const coords = itmToWgs84(Number(row.x_coord), Number(row.y_coord));
-  const lat = coords?.lat ?? 32.0853;
-  const lng = coords?.lng ?? 34.7818;
+  const hasGoodCoords = Boolean(
+    coords && isValidIsraelCoordinate(coords.lat, coords.lng)
+  );
+  const lat = hasGoodCoords ? coords!.lat : 32.0853;
+  const lng = hasGoodCoords ? coords!.lng : 34.7818;
 
   const corpId = sanitizeMoEOperatorCorpId(row.ms_mezahe_machzik_rashi);
   const holderName = (row.shem_machzik_rashi || '').trim();
@@ -676,6 +750,7 @@ export function parseTlvGisLayer925Row(
     fullAddressPublic: fullAddress,
     lat,
     lng,
+    isLocationApproximated: !hasGoodCoords,
     operatorEntityName: entityName,
     operatorCorpId: corpId,
     licenseStatus: 'municipal_verified',
@@ -768,18 +843,23 @@ export function parseOpenBudgetFacilityRow(
   const rawLng = Number(row.lng || 0);
   const suspiciousFlag =
     (row.geocode_suspicious || '').trim().toLowerCase() === 'true';
-  let hasGoodCoords = !suspiciousFlag && isValidIsraelCoordinate(rawLat, rawLng);
+  let hasGoodCoords =
+    !suspiciousFlag &&
+    isValidIsraelCoordinate(rawLat, rawLng) &&
+    !isTelAvivFallbackCoord(cityInfo.cityCode, rawLat, rawLng);
   if (
     hasGoodCoords &&
     BASELINE_CITY_CODES.has(cityInfo.cityCode) &&
+    cityInfo.defaultLat !== null &&
+    cityInfo.defaultLng !== null &&
     haversineDistanceMeters(rawLat, rawLng, cityInfo.defaultLat, cityInfo.defaultLng) >
       25000
   ) {
     hasGoodCoords = false;
   }
 
-  const lat = hasGoodCoords ? rawLat : cityInfo.defaultLat;
-  const lng = hasGoodCoords ? rawLng : cityInfo.defaultLng;
+  const lat = hasGoodCoords ? rawLat : (cityInfo.defaultLat ?? 0);
+  const lng = hasGoodCoords ? rawLng : (cityInfo.defaultLng ?? 0);
 
   const babies = Number(molRec?.total_places_babies || 0);
   const toddlers = Number(molRec?.total_places_toddlers || 0);
@@ -825,7 +905,8 @@ export function parseOpenBudgetFacilityRow(
     fullAddressPublic: fullAddress,
     lat,
     lng,
-    needsGeocoding: !hasGoodCoords && Boolean(streetNameHe),
+    isLocationApproximated: !hasGoodCoords,
+    needsGeocoding: !hasGoodCoords,
     operatorEntityName: sanitizeOperatorEntityName(rawOwner, null),
     operatorCorpId: null,
     officialPhonePublic: phone,
@@ -930,8 +1011,8 @@ export function parseWelfareFrameRow(
   const hasGoodCoords = Boolean(
     coords && isValidIsraelCoordinate(coords.lat, coords.lng)
   );
-  const lat = hasGoodCoords ? coords!.lat : cityInfo.defaultLat;
-  const lng = hasGoodCoords ? coords!.lng : cityInfo.defaultLng;
+  const lat = hasGoodCoords ? coords!.lat : (cityInfo.defaultLat ?? 0);
+  const lng = hasGoodCoords ? coords!.lng : (cityInfo.defaultLng ?? 0);
 
   const addressRaw = (row.Adrees || '').trim();
   const fullAddress = addressRaw
@@ -966,7 +1047,8 @@ export function parseWelfareFrameRow(
     fullAddressPublic: fullAddress,
     lat,
     lng,
-    needsGeocoding: !hasGoodCoords && Boolean(streetNameHe),
+    isLocationApproximated: !hasGoodCoords,
+    needsGeocoding: !hasGoodCoords,
     operatorEntityName: entityName,
     operatorCorpId: corpId,
     officialPhonePublic: phone,

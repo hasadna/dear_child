@@ -7,7 +7,11 @@ import {
   trigramSimilarity,
 } from '../etl/csv-utils.js';
 import { processEtlBatchInMemory } from '../etl/run-sync.js';
-import { checkDropSafetyThreshold } from '../etl/entity-resolution-engine.js';
+import {
+  checkDropSafetyThreshold,
+  validateEtlIntegrity,
+} from '../etl/entity-resolution-engine.js';
+import { parsePgAgeGroupsArray } from '../db/daycare-repository.js';
 import {
   fetchCsvSafely,
   fetchMoEGetMeonotRecords,
@@ -331,5 +335,79 @@ moh-123,"הירדן 5, טבריה",טבריה,govmap,,32.79,35.53,"[]",health`;
       lng: 34.782,
     });
     expect(insertedCache).toHaveLength(1);
+  });
+
+  it('prevents age-group string regression, 3-6 tzaharon track corruption, TLV fallback coords, and duplicate city addresses', () => {
+    // 1. PostgreSQL ENUM array parsing regression ("{3_6}" -> ['3_6'])
+    expect(parsePgAgeGroupsArray('{3_6}')).toEqual(['3_6']);
+    expect(parsePgAgeGroupsArray('{0_1,1_2,2_3}')).toEqual(['0_1', '1_2', '2_3']);
+    expect(parsePgAgeGroupsArray(['3_6'])).toEqual(['3_6']);
+    expect(parsePgAgeGroupsArray(null)).toEqual(['0_3']);
+
+    // 2. Numeric-dash display names cleaned at ETL time
+    expect(sanitizeDaycareDisplayName('200-13')).toBe('גן ילדים (קוד 200-13)');
+    expect(sanitizeDaycareDisplayName('21-002')).toBe('גן ילדים (קוד 21-002)');
+
+    // 3. Non-baseline city (Rahat 1161) registered with null/bogus TLV centroid must backfill real Rahat coords from peer record
+    registerDynamicCities([
+      { cityCode: 1161, cityNameHe: 'רהט', lat: 32.0853, lng: 34.7818 },
+    ]);
+
+    const { mergedDaycares } = processEtlBatchInMemory({
+      moeMosdotEduRows: [
+        {
+          SEMEL_MOSAD: '624957',
+          SHEM_MOSAD: 'אדמונית',
+          TEUR_TAT_SUG_MISGERET: 'גן ילדים',
+          TEUR_STATUS: 'פעיל',
+          TEUR_MAMAD: 'רשמי',
+          SEMEL_ISHUV_PNIM: '1161',
+          ISV_SHEM_ISHUV: 'רהט',
+          // ITM coordinates in Rahat (~31.39N, 34.75E)
+          X: '176800',
+          Y: '589000',
+        },
+      ],
+      laborDaycaresRows: [
+        {
+          'סמל מעון': '99001',
+          'שם מעון': 'אדמונית',
+          'תיאור סוג מעון': 'צהרון',
+          'קוד עיר': '1161',
+          'שם עיר': 'רהט',
+          'שם רחוב': 'רהט',
+          'מספר בית': '',
+        },
+        {
+          'סמל מעון': '99002',
+          'שם מעון': 'מעון רהט',
+          'תיאור סוג מעון': 'מעון',
+          'קוד עיר': '1161',
+          'שם עיר': 'רהט',
+          'שם רחוב': 'רהט',
+          'מספר בית': '',
+        },
+      ],
+    });
+
+    // 4. Verify 3_6 tzaharon NEVER gets corrupted to symbol_regulated
+    const tzaharon = mergedDaycares.find((d) => d.molSymbol === '99001');
+    expect(tzaharon).toBeDefined();
+    expect(tzaharon?.ageGroupsSupported).toEqual(['3_6']);
+    expect(tzaharon?.primaryTrack).toBe('municipal_tzaharon');
+    expect(tzaharon?.fullAddressPublic).toBe('רהט'); // not "רהט, רהט"!
+
+    // 5. Verify Rahat labor daycare received Rahat's real centroid (NOT Tel Aviv 32.0853!)
+    const rahatDaycare = mergedDaycares.find((d) => d.molSymbol === '99002');
+    expect(rahatDaycare).toBeDefined();
+    expect(rahatDaycare!.lat).toBeGreaterThan(31.2);
+    expect(rahatDaycare!.lat).toBeLessThan(31.6);
+    expect(rahatDaycare?.isLocationApproximated).toBe(true);
+    expect(rahatDaycare?.fullAddressPublic).toBe('רהט');
+
+    // 6. Integrity audit passes with 0 violations
+    const audit = validateEtlIntegrity(mergedDaycares);
+    expect(audit.ok).toBe(true);
+    expect(audit.violations).toEqual([]);
   });
 });
