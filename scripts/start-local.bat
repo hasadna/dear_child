@@ -108,6 +108,17 @@ goto open_browser
 echo Application is healthy and live at http://localhost:3000 !
 
 :open_browser
-echo Opening http://localhost:3000 in your default browser...
-start "" "http://localhost:3000"
+set "LAN_IP="
+for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /i "IPv4"') do (
+    set "LAN_IP=%%a"
+    set "LAN_IP=!LAN_IP: =!"
+    goto :got_lan_ip
+)
+:got_lan_ip
+set "CFG_FILE=%~dp0.local-preview-config.js"
+> "%CFG_FILE%" echo window.__LOCAL_LAN_IP__ = "!LAN_IP!";
+>> "%CFG_FILE%" echo window.__LOCAL_DEFAULT_DEVICE__ = "galaxy-s24";
+set "PREVIEW_FILE=%~dp0device-preview.html"
+echo Opening Dear Child local preview (Galaxy S24 default + device switcher)...
+start "" "%PREVIEW_FILE%"
 exit /b 0

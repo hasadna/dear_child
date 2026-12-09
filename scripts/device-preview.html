@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ילדי היקר — תצוגה מקומית רב-מכשירית</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        width: 100%;
+        overflow: hidden;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      .preview-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        width: 100vw;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 5px 10px;
+        background: #053856;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+        flex-shrink: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .toolbar::-webkit-scrollbar {
+        display: none;
+      }
+      .toolbar-group {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+      }
+      select,
+      input[type='number'],
+      button,
+      a.btn-link {
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        font-size: 12px;
+        padding: 0 7px;
+        font-family: inherit;
+        white-space: nowrap;
+      }
+      select {
+        max-width: 195px;
+      }
+      select option,
+      select optgroup {
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      input[type='number'] {
+        width: 56px;
+        text-align: center;
+        direction: ltr;
+      }
+      button,
+      a.btn-link {
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        text-decoration: none;
+      }
+      button:hover,
+      a.btn-link:hover {
+        background: rgba(151, 214, 190, 0.25);
+        border-color: #97d6be;
+      }
+      button.active {
+        background: #97d6be;
+        color: #053856;
+        font-weight: 700;
+        border-color: #97d6be;
+      }
+      .meta-badge {
+        font-size: 12px;
+        color: #cbd5e1;
+        direction: ltr;
+        white-space: nowrap;
+      }
+      .stage {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        padding: 16px;
+        background: radial-gradient(circle at top, #1e293b 0%, #0f172a 75%);
+      }
+      .stage.full-mode {
+        padding: 0;
+        background: #fff;
+      }
+      .device-frame {
+        background: #fff;
+        border-radius: 22px;
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.55),
+          0 0 0 8px #1e293b,
+          0 0 0 10px rgba(151, 214, 190, 0.35);
+        overflow: hidden;
+        transform-origin: center center;
+        transition: width 0.2s ease, height 0.2s ease;
+      }
+      .stage.full-mode .device-frame {
+        width: 100% !important;
+        height: 100% !important;
+        border-radius: 0;
+        box-shadow: none;
+        transform: none !important;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: none;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="preview-shell">
+      <header class="toolbar">
+        <div class="toolbar-group">
+          <select id="deviceSelect" aria-label="בחירת רזולוציה ומכשיר">
+            <optgroup label="📱 טלפונים">
+              <option value="galaxy-s24">Galaxy S24 (360×780)</option>
+              <option value="iphone-se">iPhone SE (375×667)</option>
+              <option value="iphone-15">iPhone 14 / 15 (390×844)</option>
+              <option value="galaxy-s24-ultra">Galaxy S24 Ultra / Pixel 8 Pro (412×915)</option>
+              <option value="iphone-15-pro-max">iPhone 15 Pro Max (430×932)</option>
+            </optgroup>
+            <optgroup label="📟 טאבלטים">
+              <option value="ipad-mini">iPad Mini (768×1024)</option>
+              <option value="ipad-air">iPad Air / Pro 11&quot; (820×1180)</option>
+              <option value="ipad-pro">iPad Pro 12.9&quot; (1024×1366)</option>
+            </optgroup>
+            <optgroup label="💻 לפטופים ומסכים">
+              <option value="full">מסך מלא (100% — כמו היום)</option>
+              <option value="laptop-sm">לפטופ קטן (1280×800)</option>
+              <option value="laptop-std">לפטופ סטנדרטי (1366×768)</option>
+              <option value="desktop-md">מסך מחשב (1440×900)</option>
+              <option value="desktop-fhd">Full HD (1920×1080)</option>
+            </optgroup>
+          </select>
+
+          <button id="rotateBtn" type="button" title="סיבוב מסך (אורך / רוחב)">
+            ↻
+          </button>
+
+          <button id="fitBtn" type="button" class="active" title="התאמה אוטומטית לגודל החלון">
+            התאמה
+          </button>
+        </div>
+
+        <div class="toolbar-group">
+          <button
+            id="lanBtn"
+            type="button"
+            style="display: none; direction: ltr;"
+            title="לחיצה להעתקת הכתובת לפתיחה בטלפון על אותו Wi-Fi"
+          ></button>
+          <input id="customW" type="number" min="280" max="2560" aria-label="רוחב בפיקסלים" />
+          <span>×</span>
+          <input id="customH" type="number" min="400" max="2160" aria-label="גובה בפיקסלים" />
+          <span id="zoomBadge" class="meta-badge">100%</span>
+          <button id="reloadBtn" type="button" title="רענון האתר">⟳</button>
+          <a class="btn-link" href="http://localhost:3000" target="_blank" rel="noopener" title="פתיחה ישירה בלשונית חדשה">
+            ↗ ישיר
+          </a>
+        </div>
+      </header>
+
+      <main id="stage" class="stage">
+        <div id="deviceFrame" class="device-frame">
+          <iframe
+            id="previewFrame"
+            src="http://localhost:3000"
+            title="ילדי היקר — תצוגה מקומית"
+          ></iframe>
+        </div>
+      </main>
+    </div>
+
+    <script src="./.local-preview-config.js"></script>
+    <script>
+      const PRESETS = {
+        'galaxy-s24': { w: 360, h: 780 },
+        'iphone-se': { w: 375, h: 667 },
+        'iphone-15': { w: 390, h: 844 },
+        'galaxy-s24-ultra': { w: 412, h: 915 },
+        'iphone-15-pro-max': { w: 430, h: 932 },
+        'ipad-mini': { w: 768, h: 1024 },
+        'ipad-air': { w: 820, h: 1180 },
+        'ipad-pro': { w: 1024, h: 1366 },
+        'laptop-sm': { w: 1280, h: 800 },
+        'laptop-std': { w: 1366, h: 768 },
+        'desktop-md': { w: 1440, h: 900 },
+        'desktop-fhd': { w: 1920, h: 1080 },
+      };
+
+      const selectEl = document.getElementById('deviceSelect');
+      const customW = document.getElementById('customW');
+      const customH = document.getElementById('customH');
+      const rotateBtn = document.getElementById('rotateBtn');
+      const fitBtn = document.getElementById('fitBtn');
+      const reloadBtn = document.getElementById('reloadBtn');
+      const zoomBadge = document.getElementById('zoomBadge');
+      const stage = document.getElementById('stage');
+      const frame = document.getElementById('deviceFrame');
+      const iframe = document.getElementById('previewFrame');
+
+      let fitToScreen = true;
+      let currentW = 360;
+      let currentH = 780;
+
+      function applySize() {
+        const mode = selectEl.value;
+        if (mode === 'full') {
+          stage.classList.add('full-mode');
+          customW.disabled = true;
+          customH.disabled = true;
+          rotateBtn.disabled = true;
+          zoomBadge.textContent = '100% (Full)';
+          return;
+        }
+
+        stage.classList.remove('full-mode');
+        customW.disabled = false;
+        customH.disabled = false;
+        rotateBtn.disabled = false;
+
+        frame.style.width = currentW + 'px';
+        frame.style.height = currentH + 'px';
+        customW.value = currentW;
+        customH.value = currentH;
+
+        let scale = 1;
+        if (fitToScreen) {
+          const availW = Math.max(200, stage.clientWidth - 40);
+          const availH = Math.max(200, stage.clientHeight - 40);
+          scale = Math.min(1, availW / currentW, availH / currentH);
+        }
+        frame.style.transform = scale < 1 ? 'scale(' + scale.toFixed(3) + ')' : 'none';
+        zoomBadge.textContent =
+          currentW + '×' + currentH + ' (' + Math.round(scale * 100) + '%)';
+      }
+
+      function selectDevice(id) {
+        selectEl.value = PRESETS[id] || id === 'full' ? id : 'galaxy-s24';
+        if (PRESETS[selectEl.value]) {
+          currentW = PRESETS[selectEl.value].w;
+          currentH = PRESETS[selectEl.value].h;
+        }
+        applySize();
+      }
+
+      selectEl.addEventListener('change', () => selectDevice(selectEl.value));
+      rotateBtn.addEventListener('click', () => {
+        const tmp = currentW;
+        currentW = currentH;
+        currentH = tmp;
+        applySize();
+      });
+      fitBtn.addEventListener('click', () => {
+        fitToScreen = !fitToScreen;
+        fitBtn.classList.toggle('active', fitToScreen);
+        applySize();
+      });
+      customW.addEventListener('change', () => {
+        currentW = Math.max(280, Math.min(2560, Number(customW.value) || 360));
+        applySize();
+      });
+      customH.addEventListener('change', () => {
+        currentH = Math.max(400, Math.min(2160, Number(customH.value) || 780));
+        applySize();
+      });
+      reloadBtn.addEventListener('click', () => {
+        iframe.src = iframe.src;
+      });
+      window.addEventListener('resize', applySize);
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const initialDevice =
+        urlParams.get('device') || window.__LOCAL_DEFAULT_DEVICE__ || 'galaxy-s24';
+      const lanIp = urlParams.get('lan') || window.__LOCAL_LAN_IP__ || '';
+      if (lanIp) {
+        const lanBtn = document.getElementById('lanBtn');
+        const lanUrl = 'http://' + lanIp + ':3000';
+        lanBtn.textContent = '📱 ' + lanUrl;
+        lanBtn.style.display = 'inline-flex';
+        lanBtn.addEventListener('click', () => {
+          navigator.clipboard?.writeText(lanUrl).then(() => {
+            const orig = lanBtn.textContent;
+            lanBtn.textContent = '✓ הועתק: ' + lanUrl;
+            setTimeout(() => {
+              lanBtn.textContent = orig;
+            }, 1600);
+          });
+        });
+      }
+      selectDevice(initialDevice);
+    </script>
+  </body>
+</html>

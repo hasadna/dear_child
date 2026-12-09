@@ -35,3 +35,6 @@ build/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Local machine LAN IP for scripts/device-preview.html
+scripts/.local-preview-config.js
