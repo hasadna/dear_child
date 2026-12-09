@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DaycareMap } from '../components/map/DaycareMap';
 
@@ -294,12 +294,12 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       reliance_disclaimer_he: '',
     });
 
-    // Two items far apart (render as individual pins) + two items at exact same coords (render as a no-price cluster)
+    // Two items far apart (individual pins) + two nearby items ~120m apart (geographic no-price cluster at zoom 13)
     const items = [
       makeItem('p1', 'גן השמש', 32.08, 34.78, null),
       makeItem('p2', 'גן הירח', 32.2, 34.9, 5600),
       makeItem('c1', 'מעון א', 31.9, 34.8, null),
-      makeItem('c2', 'מעון ב', 31.9, 34.8, null),
+      makeItem('c2', 'מעון ב', 31.901, 34.801, null),
     ];
 
     render(
@@ -346,5 +346,200 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         (h) => h.includes('cluster-contains-selected') && h.includes('📍')
       )
     ).toBe(true);
+  });
+
+  it('opens scrollable co-located picker when clicking a same-location cluster/stack and opens full profile on item click', async () => {
+    const L = await import('leaflet');
+    const markerMock = vi.mocked(L.default.marker);
+    const divIconMock = vi.mocked(L.default.divIcon);
+    markerMock.mockClear();
+    divIconMock.mockClear();
+
+    const sameSpotItems = [
+      {
+        id: 'dup-1',
+        name: 'גן שושנה',
+        city_code: 5000,
+        city_name_he: 'תל אביב - יפו',
+        address: 'רוטשילד 10, תל אביב - יפו',
+        lat: 32.065,
+        lon: 34.775,
+        target_age_groups: ['3_6'],
+        age_group_label_he: 'גילאי 3–6',
+        is_subsidized: false,
+        license_status: 'licensed',
+        license_status_label_he: 'רישיון בתוקף',
+        license_icon_code: 'valid' as const,
+        ministry_edu_symbol: '111',
+        labor_Cross_symbol: null,
+        operator_name: null,
+        phone_official: null,
+        has_active_stop_order: false,
+        display_mode: 'no_price' as const,
+        price_Trust_tier: 'no_price' as const,
+        price_formatted_he: 'טרם דווח מחיר',
+        price_pill_short_he: '+ הוסף מחיר',
+        trust_badge_he: '',
+        headline_price_nis: null,
+        min_price_nis: null,
+        max_price_nis: null,
+        active_reports_count: 0,
+        school_year: 2027,
+        activity_hours_summary_he: null,
+        yoy_trend_summary_he: null,
+        benchmark_neighborhood_summary_he: null,
+        regulatory_context_he: '',
+        price_cohorts: [],
+        relative_benchmarks: [],
+        regulated_benchmark_comparison: {
+          regulated_symbol_max_price_nis: 2515,
+          annual_gap_11_months_nis: null,
+          summary_he: '',
+        },
+        yoy_price_history: [],
+        individual_reports: [],
+        reliance_disclaimer_he: '',
+      },
+      {
+        id: 'dup-2',
+        name: 'גן רקפת',
+        city_code: 5000,
+        city_name_he: 'תל אביב - יפו',
+        address: 'רוטשילד 10, תל אביב - יפו',
+        // ~20 meters away from dup-1 (32.065, 34.775) — must still merge into one 30m co-located stack pin
+        lat: 32.06515,
+        lon: 34.7751,
+        target_age_groups: ['0_1', '1_2', '2_3'],
+        age_group_label_he: 'לידה עד 3',
+        is_subsidized: true,
+        license_status: 'symbol_recognized',
+        license_status_label_he: 'מעון סמל מוכר',
+        license_icon_code: 'valid' as const,
+        ministry_edu_symbol: '222',
+        labor_Cross_symbol: '333',
+        operator_name: null,
+        phone_official: null,
+        has_active_stop_order: false,
+        display_mode: 'single' as const,
+        price_Trust_tier: 'official_regulated' as const,
+        price_formatted_he: '₪2,515 לחודש',
+        price_pill_short_he: '₪2,515',
+        trust_badge_he: '',
+        headline_price_nis: 2515,
+        min_price_nis: 2515,
+        max_price_nis: 2515,
+        active_reports_count: 1,
+        school_year: 2027,
+        activity_hours_summary_he: null,
+        yoy_trend_summary_he: null,
+        benchmark_neighborhood_summary_he: null,
+        regulatory_context_he: '',
+        price_cohorts: [],
+        relative_benchmarks: [],
+        regulated_benchmark_comparison: {
+          regulated_symbol_max_price_nis: 2515,
+          annual_gap_11_months_nis: null,
+          summary_he: '',
+        },
+        yoy_price_history: [],
+        individual_reports: [],
+        reliance_disclaimer_he: '',
+      },
+    ];
+
+    const onSelectDaycare = vi.fn();
+    const onOpenFullProfile = vi.fn();
+
+    render(
+      <DaycareMap
+        items={sameSpotItems}
+        selectedId={null}
+        hoveredId={null}
+        colorMode="relative_price"
+        cityMedianPriceNis={5400}
+        flyToTarget={null}
+        onSelectDaycare={onSelectDaycare}
+        onOpenFullProfile={onOpenFullProfile}
+        onReportPriceForDaycare={vi.fn()}
+      />
+    );
+
+    // Renders ONE unified co-located stack pin (consistent at every zoom, never stacked duplicate pins)
+    const initialHtmls = divIconMock.mock.calls.map((c) =>
+      String((c[0] as { html?: string })?.html || '')
+    );
+    expect(
+      initialHtmls.some(
+        (h) => h.includes('co-located-stack-pin') && h.includes('2 מסגרות')
+      )
+    ).toBe(true);
+
+    // Click the stack marker containing the 2 co-located daycares
+    const lastMarkerResult = markerMock.mock.results[markerMock.mock.results.length - 1]?.value as {
+      on: ReturnType<typeof vi.fn>;
+    };
+    const clickCall = lastMarkerResult.on.mock.calls.find(
+      (call: unknown[]) => call[0] === 'click'
+    );
+    expect(clickCall).toBeDefined();
+    act(() => {
+      (clickCall![1] as () => void)();
+    });
+
+    // Scrollable picker dialog opens listing both co-located daycares
+    expect(
+      screen.getByRole('dialog', { name: '2 מסגרות במיקום זה' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('גן שושנה')).toBeInTheDocument();
+    expect(screen.getByText('גן רקפת')).toBeInTheDocument();
+
+    // Clicking a daycare inside the picker opens its full profile directly
+    fireEvent.click(screen.getByText('גן רקפת'));
+    expect(onSelectDaycare).toHaveBeenCalledWith(sameSpotItems[1]);
+    expect(onOpenFullProfile).toHaveBeenCalledWith(sameSpotItems[1]);
+
+    // Back (popstate) closes the co-located picker cleanly
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(
+      screen.queryByRole('dialog', { name: '2 מסגרות במיקום זה' })
+    ).toBeNull();
+
+    // When a daycare INSIDE the co-located stack is selected, the stack pin highlights consistently with "📍 גן רקפת (+1)"
+    divIconMock.mockClear();
+    render(
+      <DaycareMap
+        items={sameSpotItems}
+        selectedId="dup-2"
+        hoveredId={null}
+        colorMode="relative_price"
+        cityMedianPriceNis={5400}
+        flyToTarget={null}
+        onSelectDaycare={onSelectDaycare}
+        onOpenFullProfile={onOpenFullProfile}
+        onReportPriceForDaycare={vi.fn()}
+      />
+    );
+    const selectedStackHtmls = divIconMock.mock.calls.map((c) =>
+      String((c[0] as { html?: string })?.html || '')
+    );
+    expect(selectedStackHtmls).toHaveLength(1);
+    expect(selectedStackHtmls[0]).toContain('co-located-stack-pin');
+    expect(selectedStackHtmls[0]).toContain('pill-active-selected');
+    expect(selectedStackHtmls[0]).toContain('גן רקפת');
+    expect(selectedStackHtmls[0]).toContain('(+1)');
+
+    // Clicking on empty map space clears the selected daycare
+    const mapInstance = vi.mocked(L.default.map).mock.results[0]?.value as {
+      on: ReturnType<typeof vi.fn>;
+    };
+    const mapClickCall = mapInstance.on.mock.calls.find(
+      (c: unknown[]) => c[0] === 'click'
+    );
+    expect(mapClickCall).toBeDefined();
+    onSelectDaycare.mockClear();
+    act(() => {
+      (mapClickCall![1] as () => void)();
+    });
+    expect(onSelectDaycare).toHaveBeenCalledWith(null);
   });
 });
