@@ -4,6 +4,10 @@
 
 **קלאסטר הסדנא** מנוהל מהמאגר [`hasadna-k8s/apps/dear-child`](https://github.com/hasadna/hasadna-k8s/tree/master/apps/dear-child). שם מופיעים נתיב ה-`Vault`, הגדרות ה-`Ingress`, סדר המיגרציות והוראות העלייה לאוויר. כל עדכון ל-`main` שעובר בדיקות ובניית תמונה מעדכן את תג התמונה המלא באותו מאגר באמצעות פעולת הפריסה של הסדנא.
 
+- **האפליקציה החיה:** `https://dear-child.hasadna.org.il/`
+- **לוח בקרה `ArgoCD` (כניסה עם GitHub):** `https://argocd.hasadna.org.il/`
+- **הגדרות Terraform / Vault / Cloudflare Turnstile / DNS (לפתיחת PR):** [`hasadna/hasadna-iac/modules/apps/dear-child.tf`](https://github.com/hasadna/hasadna-iac/blob/main/modules/apps/dear-child.tf)
+
 **פריסה עצמאית** בקלאסטר נפרד באמצעות המניפסטים שב-`docs/k8s/` מתוארת בהמשך. הנתיב ב-`Vault`, תוסף ה-`Argo CD` והפקודות במדריך זה שייכים לסביבת הפריסה העצמאית.
 
 ---
@@ -74,7 +78,6 @@ GRANT ALL ON SCHEMA public TO app_etl;
 נתיב ה-Vault המוגדר במניפסט [`docs/k8s/secret-avp.yaml`](./k8s/secret-avp.yaml) הוא:
 `secret/data/hasadna/dear-child`
 
-> **הרצה מהירה בסקריפט:** ניתן לבצע את שלבים א'–ד' אוטומטית באמצעות [`scripts/bootstrap-k8s-db.sh`](../scripts/bootstrap-k8s-db.sh) ו-[`scripts/deploy-k8s.sh`](../scripts/deploy-k8s.sh).  
 > **סודות אופציונליים בשלב ראשון:** אם `GOOGLE_CLIENT_ID` או `TURNSTILE_SECRET_KEY` טרם הונפקו, ניתן להשאיר אותם ריקים (`""`) — המפה, הטבלה, החיפוש, הייצוא, ה-REST API ושרת ה-MCP יעבדו במלואם, וניתן להזין אותם בהמשך ל-Vault ללא צורך בבניית תמונת Docker מחדש.
 
 | שם המפתח ב-Vault | תיאור והנחיית יצירה | חובה? |

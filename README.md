@@ -21,7 +21,7 @@
 
 להקמה הראשונה יש להכין מסד `PostgreSQL 17` עם `PostGIS`, שלושה משתמשי מסד, סודות ב-`Vault` ומפתח `HASADNA_K8S_DEPLOY_KEY` עבור תהליך הפריסה. סדר ההקמה, טעינת הנתונים הראשונה ובדיקות התקינות מפורטים ב[מדריך התפעול של הסדנא](https://github.com/hasadna/hasadna-k8s/tree/master/apps/dear-child).
 
-קובצי [`docs/k8s/`](./docs/k8s/) והסקריפט [`deploy-k8s.sh`](./scripts/deploy-k8s.sh) מיועדים לפריסה עצמאית בקלאסטר אחר.
+קובצי [`docs/k8s/`](./docs/k8s/) מיועדים לפריסה עצמאית בקלאסטר אחר.
 
 ---
 
@@ -29,12 +29,12 @@
 
 דורש `Docker` בלבד — בונה, מריץ מיגרציות, טוען את המסגרות הרשמיות (אם ה-DB ריק) ומאמת `/api/v1/health`:
 
-- **Linux / macOS / WSL / Git Bash:**
+- **Linux / macOS:**
 
 <div dir="ltr">
 
 ```bash
-./scripts/start-local.sh
+docker compose up -d --build && docker compose exec app npm run db:migrate && docker compose exec app npm run db:seed
 ```
 
 </div>
@@ -70,7 +70,7 @@ cd ../frontend && npm ci && npm test && npm run build
 
 | נתיב | תיאור |
 |---|---|
-| [`scripts/`](./scripts/) | סקריפטי Plug & Play: [`bootstrap-k8s-db.sh`](./scripts/bootstrap-k8s-db.sh), [`deploy-k8s.sh`](./scripts/deploy-k8s.sh), [`start-local.sh`](./scripts/start-local.sh), [`start-local.bat`](./scripts/start-local.bat), [`stop-local.bat`](./scripts/stop-local.bat). |
+| [`scripts/`](./scripts/) | סקריפטי הרצה ותצוגה מקומית: [`start-local.bat`](./scripts/start-local.bat), [`stop-local.bat`](./scripts/stop-local.bat), [`device-preview.html`](./scripts/device-preview.html). |
 | [`docs/k8s/`](./docs/k8s/) ו-[`docs/07_deployment_guide_hasadna_k8s.md`](./docs/07_deployment_guide_hasadna_k8s.md) | מניפסטי `Kubernetes / ArgoCD / Vault` ומדריך DevOps מורחב. |
 | [`Dockerfile`](./Dockerfile), [`docker-compose.yml`](./docker-compose.yml), [`.env.example`](./.env.example), [`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml) | קונטיינר מאוחד ו-CI/CD ל-GHCR. |
 | [`backend/`](./backend/) | שרת `Fastify` (`/api/v1/*`, `/mcp`), מיגרציות SQL, אימות `Zero-PII` וצינור ה-ETL הארצי. |
