@@ -3,6 +3,7 @@ import { executeCorrectionsCliCommand } from '../cli/manage-corrections.js';
 import { loadConfig } from '../config/env.js';
 import {
   InMemoryDaycareRepository,
+  parseAutocompleteQuery,
   PostgresDaycareRepository,
 } from '../db/daycare-repository.js';
 import { AuthVerifiers } from '../security/external-verifiers.js';
@@ -615,5 +616,123 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
       limit: 5,
     });
     expect(ac.some((item) => item.kind === 'city')).toBe(true);
+  });
+
+  it('parses and cross-matches multi-word street, city, house number, and daycare queries without comma restrictions', async () => {
+    // 1. Tokenization & house number extraction regardless of punctuation or word order
+    expect(parseAutocompleteQuery('צורן שמ')).toMatchObject({
+      textTokens: ['צורן', 'שמ'],
+      housePart: '',
+      isSymbolOnly: false,
+    });
+    expect(parseAutocompleteQuery('צורן, שמשית')).toMatchObject({
+      textTokens: ['צורן', 'שמשית'],
+      housePart: '',
+      isSymbolOnly: false,
+    });
+    expect(parseAutocompleteQuery('שמשית צורן 12')).toMatchObject({
+      textTokens: ['שמשית', 'צורן'],
+      housePart: '12',
+      isSymbolOnly: false,
+    });
+    expect(parseAutocompleteQuery('צורן 12א שמשית')).toMatchObject({
+      textTokens: ['צורן', 'שמשית'],
+      housePart: '12א',
+      isSymbolOnly: false,
+    });
+    expect(parseAutocompleteQuery('410023')).toMatchObject({
+      isSymbolOnly: true,
+      digitsOnly: '410023',
+      housePart: '',
+    });
+
+    // 2. InMemory cross-matching: street + partial city, reverse order, house number, and daycare + city
+    const memRepo = new InMemoryDaycareRepository({ seedDemoData: true });
+    const streetPlusCity = await memRepo.autocompleteLocations({ q: 'ארלוזורוב תל' });
+    expect(
+      streetPlusCity.some(
+        (s) => s.kind === 'street' && s.label_he.includes('ארלוזורוב') && s.city_code === 5000
+      )
+    ).toBe(true);
+
+    const reverseOrder = await memRepo.autocompleteLocations({ q: 'תל אביב ארלוזורוב' });
+    expect(
+      reverseOrder.some(
+        (s) => s.kind === 'street' && s.label_he.includes('ארלוזורוב') && s.city_code === 5000
+      )
+    ).toBe(true);
+
+    const withHouseNumber = await memRepo.autocompleteLocations({ q: 'ארלוזורוב 50 תל' });
+    expect(
+      withHouseNumber.some(
+        (s) => s.kind === 'address' && s.label_he.includes('ארלוזורוב 50') && s.city_code === 5000
+      )
+    ).toBe(true);
+
+    const daycarePlusCity = await memRepo.autocompleteLocations({ q: 'כוכב תל' });
+    expect(
+      daycarePlusCity.some(
+        (s) => s.kind === 'daycare' && s.city_code === 5000
+      )
+    ).toBe(true);
+
+    // 3. PostgresDaycareRepository generates indexed cross-match SQL for "צורן שמ"
+    const capturedQueries: Array<{ text: string; values?: unknown[] }> = [];
+    const mockRoPool = {
+      async query(text: string, values?: unknown[]) {
+        capturedQueries.push({ text, values });
+        if (text.includes('FROM public.cities') && !text.includes('JOIN public.cities')) {
+          // Matching cities for token prefilter or city list
+          return {
+            rows: [
+              {
+                city_code: 1337,
+                city_name_he: 'שמשית',
+                lat: 32.735,
+                lng: 35.207,
+              },
+            ],
+          };
+        }
+        if (text.includes('FROM public.streets')) {
+          return {
+            rows: [
+              {
+                city_code: 1337,
+                city_name_he: 'שמשית',
+                street_code: 101,
+                street_name_he: 'צורן',
+                lat: 32.735,
+                lng: 35.207,
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      },
+    } as unknown as import('pg').Pool;
+    const mockWritePool = {
+      async query() {
+        return { rows: [] };
+      },
+    } as unknown as import('pg').Pool;
+
+    const pgRepo = new PostgresDaycareRepository(mockRoPool, mockWritePool);
+    const crossRes = await pgRepo.autocompleteLocations({ q: 'צורן שמ' });
+    expect(
+      crossRes.some(
+        (item) => item.kind === 'street' && item.label_he === 'צורן, שמשית'
+      )
+    ).toBe(true);
+
+    const streetSql = capturedQueries.find((entry) =>
+      entry.text.includes('FROM public.streets')
+    );
+    expect(streetSql).toBeDefined();
+    // Must cross-match each token across street_name_norm OR city_name_norm
+    expect(streetSql?.text).toContain('s.street_name_norm ILIKE');
+    expect(streetSql?.text).toContain('c.city_name_norm ILIKE');
+    expect(streetSql?.values).toContain('%צורן%');
+    expect(streetSql?.values).toContain('%שמ%');
   });
 });

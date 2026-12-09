@@ -465,6 +465,71 @@ function isFullDayHours(
  * מימוש Repository מלא בזיכרון (מיישם 1:1 את כל הלוגיקה של Views ופונקציות ה-SQL מ-docs/04 ו-D-38)
  * משמש לבדיקות אינטגרציה מהירות של ה-API וה-MCP ולפיתוח מקומי ללא תלות ב-Docker.
  */
+export interface ParsedAutocompleteQuery {
+  raw: string;
+  textTokens: string[];
+  joinedText: string;
+  housePart: string;
+  digitsOnly: string;
+  isSymbolOnly: boolean;
+}
+
+/**
+ * מפרק שאילתת חיפוש חופשית ל-Tokens נקיים ללא תלות בפסיקים, מקפים או סדר מילים.
+ * - אם השאילתה היא ספרות בלבד (סמל מוסד/מעון) → isSymbolOnly = true
+ * - אם מופיע מספר בית (למשל "12" או "12א") לצד טקסט → מופרד כ-housePart בכל מיקום
+ * - שאר המילים מנורמלות ומוגבלות ל-6 tokens להגנה על ביצועי SQL
+ */
+export function parseAutocompleteQuery(rawQ: string): ParsedAutocompleteQuery {
+  const raw = rawQ.trim();
+  const digitsOnly = raw.replace(/\D/g, '');
+  const isSymbolOnly =
+    digitsOnly.length >= 2 &&
+    digitsOnly.length === raw.replace(/[\s-]/g, '').length;
+
+  if (isSymbolOnly) {
+    return {
+      raw,
+      textTokens: [],
+      joinedText: '',
+      housePart: '',
+      digitsOnly,
+      isSymbolOnly: true,
+    };
+  }
+
+  const rawTokens = raw
+    .replace(/[,\-./"'״׳()]+/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const hasTextToken = rawTokens.some((t) => !/^\d+[א-ת]?$/.test(t));
+  let housePart = '';
+  const textTokens: string[] = [];
+
+  for (const token of rawTokens) {
+    if (hasTextToken && !housePart && /^\d+[א-ת]?$/.test(token)) {
+      housePart = token;
+      continue;
+    }
+    const norm = normalizeStreetName(token);
+    if (norm.length > 0 && !textTokens.includes(norm)) {
+      textTokens.push(norm);
+    }
+    if (textTokens.length >= 6) break;
+  }
+
+  return {
+    raw,
+    textTokens,
+    joinedText: textTokens.join(' '),
+    housePart,
+    digitsOnly,
+    isSymbolOnly: false,
+  };
+}
+
 export class InMemoryDaycareRepository implements DaycareRepository {
   private readonly daycares: StoredDaycare[] = [];
   private readonly submissions: StoredSubmission[] = [];
@@ -1485,56 +1550,97 @@ export class InMemoryDaycareRepository implements DaycareRepository {
     const q = params.q.trim();
     if (q.length < 2) return [];
     const limit = Math.min(60, Math.max(1, params.limit || 45));
-    const normQ = normalizeStreetName(q);
+    const parsed = parseAutocompleteQuery(q);
+    const { textTokens, joinedText, housePart, digitsOnly, isSymbolOnly } = parsed;
 
-    const results: AutocompleteLocationDto[] = [];
+    const citiesResults: AutocompleteLocationDto[] = [];
+    const streetResults: AutocompleteLocationDto[] = [];
+    const daycareResults: AutocompleteLocationDto[] = [];
 
-    for (const c of BASELINE_ISRAEL_CITIES) {
-      if (params.city_code && c.cityCode !== params.city_code) continue;
-      if (
-        c.cityNameHe.includes(q) ||
-        normalizeCityName(c.cityNameHe).includes(normQ)
-      ) {
-        results.push({
-          kind: 'city',
-          id: `city:${c.cityCode}`,
-          label_he: c.cityNameHe,
-          city_code: c.cityCode,
-          city_name_he: c.cityNameHe,
-          lat: c.lat,
-          lng: c.lng,
-        });
+    if (!isSymbolOnly && !housePart && textTokens.length > 0) {
+      for (const c of BASELINE_ISRAEL_CITIES) {
+        if (params.city_code && c.cityCode !== params.city_code) continue;
+        const normCity = normalizeCityName(c.cityNameHe);
+        if (textTokens.every((t) => normCity.includes(t))) {
+          citiesResults.push({
+            kind: 'city',
+            id: `city:${c.cityCode}`,
+            label_he: c.cityNameHe,
+            city_code: c.cityCode,
+            city_name_he: c.cityNameHe,
+            lat: c.lat,
+            lng: c.lng,
+          });
+        }
       }
     }
 
+    const seenStreetIds = new Set<string>();
     for (const d of this.daycares) {
       if (params.city_code && d.city_code !== params.city_code) continue;
-      if (
-        d.street_name_he &&
-        (d.street_name_he.includes(normQ) ||
-          trigramSimilarity(d.street_name_he, normQ) >= 0.45)
-      ) {
-        const streetId = `street:${d.city_code}:${d.street_name_he}`;
-        if (!results.some((r) => r.id === streetId)) {
-          results.push({
-            kind: 'street',
-            id: streetId,
-            label_he: `רחוב ${d.street_name_he}, ${d.city_name_he}`,
+
+      if (isSymbolOnly) {
+        if (
+          (d.moe_symbol && d.moe_symbol.startsWith(digitsOnly)) ||
+          (d.mol_symbol && d.mol_symbol.startsWith(digitsOnly))
+        ) {
+          daycareResults.push({
+            kind: 'daycare',
+            matched_by: 'symbol',
+            id: d.daycare_id,
+            label_he: d.display_name,
+            sublabel_he: d.full_address_public || d.city_name_he,
             city_code: d.city_code,
             city_name_he: d.city_name_he,
             lat: d.lat,
             lng: d.lng,
           });
         }
+        continue;
       }
 
-      if (
-        d.display_name.includes(q) ||
-        d.full_address_public.includes(q) ||
-        trigramSimilarity(d.normalized_name, normQ) >= 0.45
-      ) {
-        results.push({
+      const normStreet = normalizeStreetName(d.street_name_he || '');
+      const normCity = normalizeCityName(d.city_name_he || '');
+
+      if (normStreet && textTokens.length > 0) {
+        const allTokensMatchStreetOrCity = textTokens.every(
+          (t) => normStreet.includes(t) || normCity.includes(t)
+        );
+        const atLeastOneInStreet =
+          textTokens.some((t) => normStreet.includes(t)) ||
+          trigramSimilarity(normStreet, joinedText) >= 0.45;
+
+        if (allTokensMatchStreetOrCity && atLeastOneInStreet) {
+          const isExactAddress = Boolean(housePart);
+          const streetId = `${isExactAddress ? 'address' : 'street'}:${d.city_code}:${d.street_name_he}:${housePart}`;
+          if (!seenStreetIds.has(streetId)) {
+            seenStreetIds.add(streetId);
+            streetResults.push({
+              kind: isExactAddress ? 'address' : 'street',
+              id: streetId,
+              label_he: isExactAddress
+                ? `${d.street_name_he} ${housePart}, ${d.city_name_he}`
+                : `${d.street_name_he}, ${d.city_name_he}`,
+              city_code: d.city_code,
+              city_name_he: d.city_name_he,
+              lat: d.lat,
+              lng: d.lng,
+            });
+          }
+        }
+      }
+
+      const combinedDaycareText = `${normalizeStreetName(d.display_name)} ${normCity} ${normalizeStreetName(d.full_address_public || '')}`;
+      const daycareMatches =
+        (textTokens.length > 0 &&
+          textTokens.every((t) => combinedDaycareText.includes(t))) ||
+        (joinedText.length >= 2 &&
+          trigramSimilarity(d.normalized_name, joinedText) >= 0.45);
+
+      if (daycareMatches) {
+        daycareResults.push({
           kind: 'daycare',
+          matched_by: 'name',
           id: d.daycare_id,
           label_he: `${d.display_name} (${d.full_address_public})`,
           city_code: d.city_code,
@@ -1545,7 +1651,10 @@ export class InMemoryDaycareRepository implements DaycareRepository {
       }
     }
 
-    return results.slice(0, limit);
+    const combined = housePart
+      ? [...streetResults, ...citiesResults, ...daycareResults]
+      : [...citiesResults, ...streetResults, ...daycareResults];
+    return combined.slice(0, limit);
   }
 
   async geocodeFreeAddress(params: {
@@ -2557,92 +2666,172 @@ export class PostgresDaycareRepository implements DaycareRepository {
     const q = params.q.trim();
     if (q.length < 2) return [];
     const limit = Math.min(60, Math.max(1, params.limit || 45));
-    const normQ = normalizeCityName(q);
-
-    // פירוק כתובת חופשית אפשרית (למשל "דיזנגוף 100" או "הרצל 5 רחובות")
-    const houseMatch = q.match(/^(.+?)\s+(\d+[א-ת]?)(?:\s*,\s*(.+)|\s+([א-ת].*))?$/);
-    const streetPart = houseMatch ? houseMatch[1].trim() : q;
-    const housePart = houseMatch ? houseMatch[2].trim() : '';
-    const cityHint = houseMatch ? (houseMatch[3] || houseMatch[4] || '').trim() : '';
-    const normStreet = normalizeStreetName(streetPart);
+    const parsed = parseAutocompleteQuery(q);
+    const { textTokens, joinedText, housePart, digitsOnly, isSymbolOnly } = parsed;
 
     const citiesResults: AutocompleteLocationDto[] = [];
     const streetResults: AutocompleteLocationDto[] = [];
     const daycareResults: AutocompleteLocationDto[] = [];
+    const symbolResults: AutocompleteLocationDto[] = [];
 
-    // 1. יישובים (מהטבלה המלאה ב-DB עם עדיפות ל-startsWith; גיבוי ל-BASELINE_ISRAEL_CITIES)
-    try {
-      const cityValues: unknown[] = [`${normQ}%`, `%${normQ}%`];
-      const cityCodeClause =
-        params.city_code !== undefined
-          ? (cityValues.push(params.city_code), `AND city_code = $${cityValues.length}`)
-          : '';
-      const citiesRes = await this.roPool.query<{
-        city_code: number;
-        city_name_he: string;
-        lat: number;
-        lng: number;
-      }>(
-        `SELECT city_code, city_name_he,
-                COALESCE(ST_Y(geom_centroid), 32.0853) AS lat,
-                COALESCE(ST_X(geom_centroid), 34.7818) AS lng
-         FROM public.cities
-         WHERE (city_name_norm ILIKE $1 OR city_name_norm ILIKE $2) ${cityCodeClause}
-         ORDER BY (city_name_norm ILIKE $1) DESC, LENGTH(city_name_he) ASC, city_name_he ASC
-         LIMIT 12`,
-        cityValues
-      );
-      for (const c of citiesRes.rows) {
-        citiesResults.push({
-          kind: 'city',
-          id: `city:${c.city_code}`,
-          label_he: c.city_name_he,
-          sublabel_he: '',
-          city_code: Number(c.city_code),
-          city_name_he: c.city_name_he,
-          lat: Number(c.lat),
-          lng: Number(c.lng),
+    // 1. יישובים (תמיכה במספר מילים בכל סדר, ללא תלות בפסיקים/מקפים)
+    if (!isSymbolOnly && !housePart && textTokens.length > 0) {
+      try {
+        const cityValues: unknown[] = [`${joinedText}%`, `${textTokens[0]}%`];
+        const tokenConditions = textTokens.map((t) => {
+          cityValues.push(`%${t}%`);
+          return `city_name_norm ILIKE $${cityValues.length}`;
         });
-      }
-    } catch {
-      for (const c of BASELINE_ISRAEL_CITIES) {
-        if (params.city_code !== undefined && c.cityCode !== params.city_code) {
-          continue;
-        }
-        if (
-          c.cityNameHe.includes(q) ||
-          normalizeCityName(c.cityNameHe).includes(normQ)
-        ) {
+        const cityCodeClause =
+          params.city_code !== undefined
+            ? (cityValues.push(params.city_code), `AND city_code = $${cityValues.length}`)
+            : '';
+        const citiesRes = await this.roPool.query<{
+          city_code: number;
+          city_name_he: string;
+          lat: number;
+          lng: number;
+        }>(
+          `SELECT city_code, city_name_he,
+                  COALESCE(ST_Y(geom_centroid), 32.0853) AS lat,
+                  COALESCE(ST_X(geom_centroid), 34.7818) AS lng
+           FROM public.cities
+           WHERE ${tokenConditions.join(' AND ')} ${cityCodeClause}
+           ORDER BY (city_name_norm ILIKE $1) DESC, (city_name_norm ILIKE $2) DESC, LENGTH(city_name_he) ASC, city_name_he ASC
+           LIMIT 12`,
+          cityValues
+        );
+        for (const c of citiesRes.rows) {
           citiesResults.push({
             kind: 'city',
-            id: `city:${c.cityCode}`,
-            label_he: c.cityNameHe,
+            id: `city:${c.city_code}`,
+            label_he: c.city_name_he,
             sublabel_he: '',
-            city_code: c.cityCode,
-            city_name_he: c.cityNameHe,
-            lat: c.lat,
-            lng: c.lng,
+            city_code: Number(c.city_code),
+            city_name_he: c.city_name_he,
+            lat: Number(c.lat),
+            lng: Number(c.lng),
           });
+        }
+      } catch {
+        for (const c of BASELINE_ISRAEL_CITIES) {
+          if (params.city_code !== undefined && c.cityCode !== params.city_code) {
+            continue;
+          }
+          const normCity = normalizeCityName(c.cityNameHe);
+          if (textTokens.every((t) => normCity.includes(t))) {
+            citiesResults.push({
+              kind: 'city',
+              id: `city:${c.cityCode}`,
+              label_he: c.cityNameHe,
+              sublabel_he: '',
+              city_code: c.cityCode,
+              city_name_he: c.cityNameHe,
+              lat: c.lat,
+              lng: c.lng,
+            });
+          }
         }
       }
     }
 
-    // 2. רחובות וכתובות מדויקות (מ-public.streets, עם עדיפות ל-startsWith ותמיכה במספר בית)
-    if (normStreet.length >= 2) {
-      const streetValues: unknown[] = [`${normStreet}%`, `%${normStreet}%`];
-      let extraClause = '';
-      if (params.city_code !== undefined) {
-        streetValues.push(params.city_code);
-        extraClause += ` AND s.city_code = $${streetValues.length}`;
-      }
-      if (cityHint.length >= 2) {
-        streetValues.push(`%${normalizeCityName(cityHint)}%`);
-        extraClause += ` AND c.city_name_norm ILIKE $${streetValues.length}`;
-      }
-      streetValues.push(20);
-      const streetLimitIdx = `$${streetValues.length}`;
-
+    // שליפה מהירה (<1ms על ~1,200 שורות) של ערים התואמות לאחד ה-tokens לצורך Prefilter אינדקסי (B-Tree)
+    let tokenMatchedCityCodes: number[] = [];
+    if (
+      !isSymbolOnly &&
+      textTokens.length >= 2 &&
+      params.city_code === undefined
+    ) {
       try {
+        const hintPatterns = textTokens
+          .filter((t) => t.length >= 2)
+          .map((t) => `%${t}%`);
+        if (hintPatterns.length > 0) {
+          const hintRes = await this.roPool.query<{ city_code: number }>(
+            `SELECT city_code
+             FROM public.cities
+             WHERE city_name_norm ILIKE ANY($1::TEXT[])
+             LIMIT 60`,
+            [hintPatterns]
+          );
+          tokenMatchedCityCodes = hintRes.rows.map((r) => Number(r.city_code));
+        }
+      } catch {
+        // fallback gracefully
+      }
+    }
+
+    // 2. רחובות וכתובות מדויקות (Cross-Match בין רחוב לעיר, מהיר באמצעות pg_trgm + B-Tree city_code)
+    if (!isSymbolOnly && textTokens.length > 0 && joinedText.length >= 2) {
+      try {
+        const streetValues: unknown[] = [];
+        let whereClauses: string[] = [];
+        let orderByClause = '';
+
+        if (params.city_code !== undefined) {
+          streetValues.push(params.city_code);
+          whereClauses.push(`s.city_code = $${streetValues.length}`);
+        }
+
+        if (textTokens.length === 1) {
+          const t0 = textTokens[0];
+          streetValues.push(`${t0}%`, `%${t0}%`);
+          const prefixIdx = `$${streetValues.length - 1}`;
+          const containsIdx = `$${streetValues.length}`;
+          whereClauses.push(
+            `(s.street_name_norm ILIKE ${prefixIdx} OR s.street_name_norm ILIKE ${containsIdx})`
+          );
+          orderByClause = `(s.street_name_norm ILIKE ${prefixIdx}) DESC, LENGTH(s.street_name_he) ASC, s.street_name_he ASC`;
+        } else {
+          // Prefilter אינדקסי: GIN pg_trgm (tokens באורך >= 3) + B-Tree city_code
+          const prefilterParts: string[] = [];
+          const trgmTokens = textTokens.filter((t) => t.length >= 3);
+          for (const t of trgmTokens) {
+            streetValues.push(`%${t}%`);
+            prefilterParts.push(`s.street_name_norm ILIKE $${streetValues.length}`);
+          }
+          if (tokenMatchedCityCodes.length > 0) {
+            streetValues.push(tokenMatchedCityCodes);
+            prefilterParts.push(`s.city_code = ANY($${streetValues.length}::INT[])`);
+          }
+          if (prefilterParts.length === 0) {
+            streetValues.push(`%${textTokens[0]}%`);
+            prefilterParts.push(`s.street_name_norm ILIKE $${streetValues.length}`);
+          }
+          whereClauses.push(`(${prefilterParts.join(' OR ')})`);
+
+          // Cross-Match: כל token חייב להתאים לרחוב או לעיר
+          const streetAnyParts: string[] = [];
+          for (const t of textTokens) {
+            streetValues.push(`%${t}%`);
+            const idx = `$${streetValues.length}`;
+            whereClauses.push(
+              `(s.street_name_norm ILIKE ${idx} OR c.city_name_norm ILIKE ${idx})`
+            );
+            streetAnyParts.push(`s.street_name_norm ILIKE ${idx}`);
+          }
+          // לפחות token אחד בשם הרחוב (שחיפוש עיר נטו כמו "תל אביב" לא יציף 20 רחובות אקראיים)
+          whereClauses.push(`(${streetAnyParts.join(' OR ')})`);
+
+          streetValues.push(
+            `${joinedText}%`,
+            `${textTokens[0]}%`,
+            `${textTokens[textTokens.length - 1]}%`
+          );
+          const joinedPrefixIdx = `$${streetValues.length - 2}`;
+          const firstPrefixIdx = `$${streetValues.length - 1}`;
+          const lastPrefixIdx = `$${streetValues.length}`;
+
+          orderByClause =
+            `(s.street_name_norm ILIKE ${joinedPrefixIdx}) DESC, ` +
+            `(s.street_name_norm ILIKE ${firstPrefixIdx} OR s.street_name_norm ILIKE ${lastPrefixIdx}) DESC, ` +
+            `(c.city_name_norm ILIKE ${lastPrefixIdx} OR c.city_name_norm ILIKE ${firstPrefixIdx}) DESC, ` +
+            `LENGTH(s.street_name_he) ASC, s.street_name_he ASC`;
+        }
+
+        streetValues.push(20);
+        const streetLimitIdx = `$${streetValues.length}`;
+
         const streetsRes = await this.roPool.query<{
           city_code: number;
           city_name_he: string;
@@ -2656,8 +2845,8 @@ export class PostgresDaycareRepository implements DaycareRepository {
                   COALESCE(ST_X(s.geom_center), ST_X(c.geom_centroid), 34.7818) AS lng
            FROM public.streets s
            JOIN public.cities c ON c.city_code = s.city_code
-           WHERE (s.street_name_norm ILIKE $1 OR s.street_name_norm ILIKE $2) ${extraClause}
-           ORDER BY (s.street_name_norm ILIKE $1) DESC, LENGTH(s.street_name_he) ASC, s.street_name_he ASC
+           WHERE ${whereClauses.join(' AND ')}
+           ORDER BY ${orderByClause}
            LIMIT ${streetLimitIdx}`,
           streetValues
         );
@@ -2681,10 +2870,8 @@ export class PostgresDaycareRepository implements DaycareRepository {
       }
     }
 
-    // 3. מסגרות חינוך לפי שם או סמל מוסד/מעון (עם הפרדה מפורשת בין התאמת סמל לשם)
-    const symbolResults: AutocompleteLocationDto[] = [];
-    const digitsOnly = q.replace(/\D/g, '');
-    if (digitsOnly.length >= 2 && digitsOnly.length === q.replace(/[\s-]/g, '').length) {
+    // 3. מסגרות חינוך לפי סמל מוסד/מעון
+    if (isSymbolOnly) {
       const symValues: unknown[] = [`${digitsOnly}%`];
       const symCityFilter =
         params.city_code !== undefined
@@ -2736,13 +2923,55 @@ export class PostgresDaycareRepository implements DaycareRepository {
       }
     }
 
-    const values: unknown[] = [`${q}%`, `%${q}%`];
-    const cityFilter =
-      params.city_code !== undefined
-        ? (values.push(params.city_code), `AND city_code = $${values.length}`)
-        : '';
-    values.push(20);
-    const limitIdx = `$${values.length}`;
+    // 4. מסגרות חינוך לפי שם / כתובת / עיר (Cross-Match מלא למספר מילים)
+    const daycareValues: unknown[] = [`${joinedText || q}%`];
+    const daycareWhere: string[] = [
+      'is_official_source = TRUE',
+      'is_active_in_registry = TRUE',
+    ];
+    if (params.city_code !== undefined) {
+      daycareValues.push(params.city_code);
+      daycareWhere.push(`city_code = $${daycareValues.length}`);
+    }
+
+    if (textTokens.length <= 1) {
+      daycareValues.push(`%${joinedText || q}%`);
+      const likeIdx = `$${daycareValues.length}`;
+      daycareWhere.push(
+        `(display_name ILIKE $1 OR normalized_name ILIKE ${likeIdx} OR display_name ILIKE ${likeIdx} OR COALESCE(full_address_public, '') ILIKE ${likeIdx})`
+      );
+    } else {
+      // Prefilter אינדקסי על normalized_name (GIN pg_trgm) או city_code (B-Tree)
+      const dcPrefilter: string[] = [];
+      for (const t of textTokens.filter((tok) => tok.length >= 3)) {
+        daycareValues.push(`%${t}%`);
+        dcPrefilter.push(`normalized_name ILIKE $${daycareValues.length}`);
+      }
+      if (tokenMatchedCityCodes.length > 0) {
+        daycareValues.push(tokenMatchedCityCodes);
+        dcPrefilter.push(`city_code = ANY($${daycareValues.length}::INT[])`);
+      }
+      if (dcPrefilter.length > 0) {
+        daycareWhere.push(`(${dcPrefilter.join(' OR ')})`);
+      }
+
+      for (const t of textTokens) {
+        daycareValues.push(`%${t}%`);
+        const idx = `$${daycareValues.length}`;
+        daycareWhere.push(
+          `(display_name ILIKE ${idx} OR normalized_name ILIKE ${idx} OR city_name_he ILIKE ${idx} OR COALESCE(full_address_public, '') ILIKE ${idx})`
+        );
+      }
+      if (housePart) {
+        daycareValues.push(`%${housePart}%`);
+        daycareWhere.push(
+          `COALESCE(full_address_public, '') ILIKE $${daycareValues.length}`
+        );
+      }
+    }
+
+    daycareValues.push(20);
+    const limitIdx = `$${daycareValues.length}`;
 
     const res = await this.roPool.query<{
       daycare_id: string;
@@ -2756,12 +2985,10 @@ export class PostgresDaycareRepository implements DaycareRepository {
       `SELECT daycare_id, display_name, city_code, city_name_he, full_address_public,
               ST_Y(geom) AS lat, ST_X(geom) AS lng
        FROM public.daycares
-       WHERE is_official_source = TRUE AND is_active_in_registry = TRUE
-         ${cityFilter}
-         AND (display_name ILIKE $1 OR display_name ILIKE $2 OR full_address_public ILIKE $2)
+       WHERE ${daycareWhere.join(' AND ')}
        ORDER BY (display_name ILIKE $1) DESC, display_name ASC
        LIMIT ${limitIdx}`,
-      values
+      daycareValues
     );
     const seenIds = new Set(symbolResults.map((s) => s.id));
     for (const r of res.rows) {
