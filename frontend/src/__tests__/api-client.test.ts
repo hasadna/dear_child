@@ -74,6 +74,64 @@ describe('API Client & Backend-to-Frontend DTO Adapter', () => {
     expect(d.regulated_benchmark_comparison.regulated_symbol_max_price_nis).toBe(2515);
   });
 
+  it('parses both JSON array and legacy PostgreSQL string age_groups ("{3_6}", "{0_1,1_2,2_3}") accurately', async () => {
+    // Regression test for MoE 3-6 kindergartens accidentally displaying as 0-3 when PG returned "{3_6}"
+    const pinFromPgString = normalizeBackendMapPin({
+      id: 'kindergarten-624957',
+      name: 'אדמונית',
+      city_code: 6400,
+      city_name_he: 'הרצליה',
+      address: 'הרצליה',
+      age_groups: '{3_6}',
+      moe_symbol: '624957',
+      lat: 32.161082,
+      lng: 34.832583,
+      track: 'municipal_tzaharon',
+      license_status: 'active_license',
+      subsidized: false,
+    });
+    expect(pinFromPgString.target_age_groups).toEqual(['3_6']);
+    expect(pinFromPgString.age_group_label_he).toContain('3–6');
+
+    const pinFromArray = normalizeBackendMapPin({
+      id: 'daycare-0-3',
+      name: 'מעון השחר',
+      city_code: 5000,
+      city_name_he: 'תל אביב - יפו',
+      address: 'דיזנגוף 10',
+      age_groups: '{0_1,1_2,2_3}',
+      lat: 32.08,
+      lng: 34.77,
+      track: 'symbol_regulated',
+      license_status: 'symbol_recognized',
+      subsidized: true,
+    });
+    expect(pinFromArray.target_age_groups).toEqual(['0_1', '1_2', '2_3']);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          daycare: {
+            daycare_id: 'kindergarten-624957',
+            display_name: 'אדמונית',
+            city_code: 6400,
+            city_name_he: 'הרצליה',
+            full_address_public: 'הרצליה',
+            location: { lat: 32.161082, lng: 34.832583 },
+            age_groups_supported: '{3_6}',
+            license_status: 'active_license',
+            is_subsidized_symbol: false,
+            moe_symbol: '624957',
+          },
+        }),
+        { status: 200 }
+      )
+    );
+    const detail = await fetchDaycareDetails('kindergarten-624957');
+    expect(detail?.target_age_groups).toEqual(['3_6']);
+    expect(detail?.age_group_label_he).toBe('גילאי 3–6');
+  });
+
   it('maps raw Backend DaycareDetailDto (GET /api/v1/daycares/:id) into full 5-block DTO', async () => {
     const mockDetail = {
       daycare: {

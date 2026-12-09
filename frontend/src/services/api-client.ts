@@ -440,6 +440,29 @@ function mapTrustTier(
   return 'single_parent_report';
 }
 
+function parseAgeGroupsField(rawValue: unknown, fallback: string[]): string[] {
+  let items: string[] = [];
+  if (Array.isArray(rawValue)) {
+    items = rawValue.map((g) => String(g).trim()).filter(Boolean);
+  } else if (typeof rawValue === 'string') {
+    const trimmed = rawValue.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      items = trimmed
+        .slice(1, -1)
+        .split(',')
+        .map((g) => g.trim().replace(/^"(.*)"$/, '$1'))
+        .filter(Boolean);
+    } else if (trimmed.length > 0) {
+      items = trimmed
+        .split(',')
+        .map((g) => g.trim())
+        .filter(Boolean);
+    }
+  }
+  if (items.length === 0) return fallback;
+  return items.map((g) => (g === '0_3' ? '0_3_mixed' : g));
+}
+
 function formatAgeGroupsLabel(ageGroups: string[]): string {
   if (!Array.isArray(ageGroups) || ageGroups.length === 0) return 'לידה עד 3';
   if (ageGroups.includes('3_6') && ageGroups.length === 1) return 'גילאי 3–6';
@@ -490,9 +513,7 @@ function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDt
   const licenseStatusStr = String(raw.license_status || 'licensed');
   const { labelHe: licenseLabelHe, iconCode } = mapLicenseStatus(licenseStatusStr, isSubsidized);
 
-  const ageGroups = Array.isArray(raw.age_groups_supported)
-    ? (raw.age_groups_supported as string[]).map((g) => (g === '0_3' ? '0_3_mixed' : g))
-    : ['0_3_mixed'];
+  const ageGroups = parseAgeGroupsField(raw.age_groups_supported, ['0_3_mixed']);
 
   const priceSummary = (raw.price_summary_current_year as Record<string, unknown> | null) || null;
   const reportsCount = Number(priceSummary?.reports_count ?? 0);
@@ -892,9 +913,7 @@ export function normalizeBackendMapPin(raw: Record<string, unknown>): DaycareDet
   const isSubsidized = Boolean(raw.subsidized);
   const rawLicenseStatus = String(raw.license_status || 'municipal_verified');
   const licenseMapped = mapLicenseStatus(rawLicenseStatus, isSubsidized);
-  const rawAges = Array.isArray(raw.age_groups)
-    ? (raw.age_groups as string[]).map((g) => (g === '0_3' ? '0_3_mixed' : g))
-    : ['0_1', '1_2', '2_3'];
+  const rawAges = parseAgeGroupsField(raw.age_groups, ['0_1', '1_2', '2_3']);
 
   const priceNis = typeof raw.price_nis === 'number' ? raw.price_nis : null;
   const reportsCount = Number(raw.reports_count ?? 0);

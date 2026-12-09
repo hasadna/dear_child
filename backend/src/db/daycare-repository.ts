@@ -31,6 +31,43 @@ import {
 import { getActiveSchoolYear } from '../utils/school-years.js';
 
 export type TriStateStatus = 'yes' | 'no' | 'unknown';
+
+const VALID_DAYCARE_AGE_GROUPS = new Set<DaycareAgeGroup>([
+  '0_1',
+  '1_2',
+  '2_3',
+  '0_3',
+  '3_6',
+]);
+
+/**
+ * פרסור בטוח של עמודת age_groups_supported מ-PostgreSQL (מערך ENUM מותאם אישית).
+ * מונע מצב שבו node-postgres מחזיר מחרוזת גולמית כגון "{3_6}" או "{0_1,1_2,2_3}" במקום מערך JS.
+ */
+export function parsePgAgeGroupsArray(value: unknown): DaycareAgeGroup[] {
+  let rawItems: string[] = [];
+  if (Array.isArray(value)) {
+    rawItems = value.map((item) => String(item).trim());
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      rawItems = trimmed
+        .slice(1, -1)
+        .split(',')
+        .map((s) => s.trim().replace(/^"(.*)"$/, '$1'))
+        .filter(Boolean);
+    } else if (trimmed.length > 0) {
+      rawItems = trimmed
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  const valid = rawItems.filter((item): item is DaycareAgeGroup =>
+    VALID_DAYCARE_AGE_GROUPS.has(item as DaycareAgeGroup)
+  );
+  return valid.length > 0 ? Array.from(new Set(valid)) : ['0_3'];
+}
 export type SizeBucket =
   | 'up_to_6'
   | '7_or_more'
@@ -1414,7 +1451,7 @@ export class InMemoryDaycareRepository implements DaycareRepository {
         // בכרטיס הגן הבודד מותר להציג את מספר הטלפון של המסגרת לטובת יצירת קשר של ההורה
         official_phone_public: d.official_phone_public,
         official_capacity: d.official_capacity,
-        age_groups_supported: d.age_groups_supported,
+        age_groups_supported: parsePgAgeGroupsArray(d.age_groups_supported),
         primary_track: d.primary_track,
         licensing_regime: d.licensing_regime,
         license_status: d.license_status,
@@ -2057,7 +2094,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
         d.display_name, d.city_code, d.city_name_he, d.neighborhood_he,
         d.full_address_public, d.is_location_approximated,
         ST_Y(d.geom) AS lat, ST_X(d.geom) AS lng,
-        d.age_groups_supported, d.primary_track, d.licensing_regime,
+        d.age_groups_supported::TEXT[] AS age_groups_supported, d.primary_track, d.licensing_regime,
         d.license_status, d.is_subsidized_symbol, d.has_active_stop_order,
         d.has_official_sanction, d.official_sanction_date::TEXT,
         d.official_sanction_text, d.official_phone_public, d.shelter_status,
@@ -2124,7 +2161,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
       full_address_public: r.full_address_public,
       is_location_approximated: r.is_location_approximated,
       location: { lat: Number(r.lat), lng: Number(r.lng) },
-      age_groups_supported: r.age_groups_supported,
+      age_groups_supported: parsePgAgeGroupsArray(r.age_groups_supported),
       primary_track: r.primary_track,
       licensing_regime: r.licensing_regime,
       license_status: r.license_status,
@@ -2158,7 +2195,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
           city_code: r.city_code,
           city_name_he: r.city_name_he,
           address: r.full_address_public,
-          age_groups: r.age_groups_supported,
+          age_groups: parsePgAgeGroupsArray(r.age_groups_supported),
           moe_symbol: r.moe_symbol,
           mol_symbol: r.mol_symbol,
           shelter_status: r.shelter_status,
@@ -2228,7 +2265,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
         operator_corp_id, city_code, city_name_he, neighborhood_he,
         full_address_public, is_location_approximated,
         ST_Y(geom) AS lat, ST_X(geom) AS lng,
-        official_phone_public, official_capacity, age_groups_supported,
+        official_phone_public, official_capacity, age_groups_supported::TEXT[] AS age_groups_supported,
         primary_track, licensing_regime, license_status,
         is_official_source, is_subsidized_symbol, has_active_stop_order,
         has_official_sanction, official_sanction_date::TEXT,
@@ -2479,7 +2516,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
         location: { lat: Number(d.lat), lng: Number(d.lng) },
         official_phone_public: d.official_phone_public,
         official_capacity: d.official_capacity,
-        age_groups_supported: d.age_groups_supported,
+        age_groups_supported: parsePgAgeGroupsArray(d.age_groups_supported),
         primary_track: d.primary_track,
         licensing_regime: d.licensing_regime,
         license_status: d.license_status,
