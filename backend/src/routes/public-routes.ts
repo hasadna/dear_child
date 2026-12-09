@@ -14,6 +14,10 @@ import {
   DaycareLicenseStatus,
 } from '../etl/facilities-resolver.js';
 import { FrameworkTrack } from '../etl/official-sources-parsers.js';
+import {
+  encodeCompactMapPins,
+  MapPinsResponseCache,
+} from './map-pins-cache.js';
 
 function parseOptionalBoolean(val: unknown): boolean | undefined {
   if (val === undefined || val === null || val === '') return undefined;
@@ -108,12 +112,16 @@ export function buildDaycaresExportCsv(items: DaycareListItemDto[]): string {
 export async function registerPublicRoutes(
   app: FastifyInstance,
   repo: DaycareRepository,
-  defaultSchoolYear: number
+  defaultSchoolYear: number,
+  mapPinsCache?: MapPinsResponseCache
 ): Promise<void> {
   // 3.1 חיפוש וסינון מסגרות למפה ולטבלה הנגישה — GET /api/v1/daycares
   app.get('/api/v1/daycares', async (req, reply) => {
     const q = (req.query || {}) as Record<string, unknown>;
-    const format = q.format === 'map_pins' ? 'map_pins' : 'list';
+    const rawFormat = typeof q.format === 'string' ? q.format : 'list';
+    const isCompactMapPins = rawFormat === 'map_pins_compact';
+    const isMapPins = rawFormat === 'map_pins' || isCompactMapPins;
+    const format: 'list' | 'map_pins' = isMapPins ? 'map_pins' : 'list';
     const page = parseOptionalInt(q.page) || 1;
     const pageSize = parseOptionalInt(q.page_size) || 50;
 
@@ -142,10 +150,88 @@ export async function registerPublicRoutes(
       format,
     };
 
+    const isUnfilteredNationalPins =
+      isMapPins &&
+      searchQuery.city_code === undefined &&
+      !searchQuery.city_name_he &&
+      searchQuery.lat === undefined &&
+      searchQuery.lng === undefined &&
+      searchQuery.radius_m === undefined &&
+      !searchQuery.bbox &&
+      !searchQuery.age_group &&
+      !searchQuery.framework_track &&
+      searchQuery.is_full_day === undefined &&
+      searchQuery.min_price === undefined &&
+      searchQuery.max_price === undefined &&
+      searchQuery.has_price_only === undefined &&
+      !searchQuery.license_status &&
+      searchQuery.is_subsidized_symbol === undefined &&
+      searchQuery.includes_friday === undefined &&
+      !searchQuery.shelter_status &&
+      !searchQuery.q;
+
+    if (isUnfilteredNationalPins && mapPinsCache) {
+      const cacheKey = `${rawFormat}:${searchQuery.school_year}`;
+      const entry = await mapPinsCache.getOrBuild(cacheKey, async () => {
+        const result = await repo.searchDaycares(searchQuery);
+        if (isCompactMapPins) {
+          return {
+            meta: buildMetaEnvelope({
+              total_count: result.totalCount,
+              city_median_price_nis: result.cityMedianPriceNis,
+              format: 'map_pins_compact',
+            }),
+            compact: encodeCompactMapPins(result.mapPins || []),
+          };
+        }
+        return {
+          meta: buildMetaEnvelope({
+            total_count: result.totalCount,
+            city_median_price_nis: result.cityMedianPriceNis,
+            format: 'map_pins',
+          }),
+          pins: result.mapPins || [],
+        };
+      });
+
+      reply.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      reply.header('ETag', entry.etag);
+      reply.header('Vary', 'Accept-Encoding');
+
+      const ifNoneMatch = req.headers['if-none-match'];
+      if (ifNoneMatch && ifNoneMatch.includes(entry.etag)) {
+        return reply.code(304).send();
+      }
+
+      const acceptEncoding = String(req.headers['accept-encoding'] || '').toLowerCase();
+      reply.type('application/json; charset=utf-8');
+      if (acceptEncoding.includes('br')) {
+        reply.header('Content-Encoding', 'br');
+        return reply.send(entry.brBuf);
+      }
+      if (acceptEncoding.includes('gzip')) {
+        reply.header('Content-Encoding', 'gzip');
+        return reply.send(entry.gzipBuf);
+      }
+      return reply.send(entry.jsonBuf);
+    }
+
     const result = await repo.searchDaycares(searchQuery);
 
+    if (isCompactMapPins) {
+      reply.header('Cache-Control', 'public, max-age=300');
+      return {
+        meta: buildMetaEnvelope({
+          total_count: result.totalCount,
+          city_median_price_nis: result.cityMedianPriceNis,
+          format: 'map_pins_compact',
+        }),
+        compact: encodeCompactMapPins(result.mapPins || []),
+      };
+    }
+
     if (format === 'map_pins') {
-      // D-38: אינדקס סיכות ארצי רזה ודחוס ל-Supercluster עם Cache ל-5 דקות
+      // אינדקס סיכות ארצי רזה ודחוס ל-Supercluster עם Cache ל-5 דקות
       reply.header('Cache-Control', 'public, max-age=300');
       return {
         meta: buildMetaEnvelope({

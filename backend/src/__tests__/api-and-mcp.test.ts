@@ -92,7 +92,7 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
       url: '/api/v1/daycares?format=map_pins',
     });
     expect(pinsRes.statusCode).toBe(200);
-    expect(pinsRes.headers['cache-control']).toBe('public, max-age=300');
+    expect(pinsRes.headers['cache-control']).toContain('public, max-age=300');
     const pinsJson = pinsRes.json();
     expect(pinsJson.pins.length).toBeGreaterThanOrEqual(4);
     expect(pinsJson.pins[0]).toHaveProperty('pin_label');
@@ -744,6 +744,43 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     });
     expect(res.statusCode).toBe(200);
     expect(res.json().items.length).toBeGreaterThanOrEqual(3);
+    await app.close();
+  });
+
+  it('serves compact cached map_pins_compact with ETag, 304 Not Modified, and pre-compressed encoding', async () => {
+    const app = await createTestApp();
+    const res1 = await app.inject({
+      method: 'GET',
+      url: '/api/v1/daycares?format=map_pins_compact',
+      headers: { 'accept-encoding': 'identity' },
+    });
+    expect(res1.statusCode).toBe(200);
+    const etag = res1.headers.etag as string;
+    expect(etag).toBeTruthy();
+    expect(res1.headers['cache-control']).toContain('max-age=300');
+    const body = res1.json();
+    expect(body.compact?.v).toBe(2);
+    expect(Array.isArray(body.compact?.rows)).toBe(true);
+    expect(body.compact.rows.length).toBeGreaterThanOrEqual(3);
+    expect(body.compact.dict.cities.length).toBeGreaterThanOrEqual(1);
+
+    // 304 Not Modified with matching ETag
+    const res304 = await app.inject({
+      method: 'GET',
+      url: '/api/v1/daycares?format=map_pins_compact',
+      headers: { 'if-none-match': etag },
+    });
+    expect(res304.statusCode).toBe(304);
+
+    // Pre-compressed brotli response
+    const resBr = await app.inject({
+      method: 'GET',
+      url: '/api/v1/daycares?format=map_pins_compact',
+      headers: { 'accept-encoding': 'br, gzip' },
+    });
+    expect(resBr.statusCode).toBe(200);
+    expect(resBr.headers['content-encoding']).toBe('br');
+
     await app.close();
   });
 });

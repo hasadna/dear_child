@@ -14,6 +14,10 @@ import {
 } from './db/daycare-repository.js';
 import { registerMcpRoutes } from './mcp/mcp-server.js';
 import { registerAuthAndReportsRoutes } from './routes/auth-and-reports-routes.js';
+import {
+  encodeCompactMapPins,
+  MapPinsResponseCache,
+} from './routes/map-pins-cache.js';
 import { registerPublicRoutes } from './routes/public-routes.js';
 import {
   AuthVerifiers,
@@ -80,11 +84,19 @@ export async function buildServer(
     };
   });
 
+  const mapPinsCache = new MapPinsResponseCache();
+
   // 2. Public Read-Only REST API Endpoints (app_public_ro)
-  await registerPublicRoutes(app, repository, config.activeSchoolYear);
+  await registerPublicRoutes(app, repository, config.activeSchoolYear, mapPinsCache);
 
   // 3. Zero-PII Auth, Blind Upsert, Blind Withdraw & Corrections Endpoints (app_backend_write)
-  await registerAuthAndReportsRoutes(app, repository, config, verifiers);
+  await registerAuthAndReportsRoutes(
+    app,
+    repository,
+    config,
+    verifiers,
+    mapPinsCache
+  );
 
   // 4. MCP Server Endpoints (/mcp — yaldi-hayakar-mcp, Read-Only app_public_ro)
   await registerMcpRoutes(app, repository, config.activeSchoolYear);
@@ -97,6 +109,13 @@ export async function buildServer(
     await app.register(fastifyStatic, {
       root: staticDir,
       prefix: '/',
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+        }
+      },
     });
 
     app.setNotFoundHandler((request, reply) => {
@@ -111,6 +130,33 @@ export async function buildServer(
         return;
       }
       reply.sendFile('index.html');
+    });
+  }
+
+  if (config.nodeEnv !== 'test') {
+    app.addHook('onReady', () => {
+      // חימום מטמון סיכות המפה ברקע עם עליית השרת כדי שגם המבקר הראשון יקבל תשובה מיידית
+      void mapPinsCache
+        .getOrBuild(`map_pins_compact:${config.activeSchoolYear}`, async () => {
+          const result = await repository.searchDaycares({
+            school_year: config.activeSchoolYear,
+            page: 1,
+            page_size: 50,
+            sort_by: 'name',
+            format: 'map_pins',
+          });
+          return {
+            meta: buildMetaEnvelope({
+              total_count: result.totalCount,
+              city_median_price_nis: result.cityMedianPriceNis,
+              format: 'map_pins_compact',
+            }),
+            compact: encodeCompactMapPins(result.mapPins || []),
+          };
+        })
+        .catch(() => {
+          // כשלון חימום ראשוני לא מפריע לעליית השרת
+        });
     });
   }
 

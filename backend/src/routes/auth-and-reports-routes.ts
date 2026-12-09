@@ -20,6 +20,7 @@ import {
   deriveQuotaHash,
   encryptAuthSessionCookie,
 } from '../security/nullifiers.js';
+import { MapPinsResponseCache } from './map-pins-cache.js';
 
 const VALID_AGE_GROUPS = new Set<DaycareAgeGroup>([
   '0_1',
@@ -62,7 +63,8 @@ export async function registerAuthAndReportsRoutes(
   app: FastifyInstance,
   repo: DaycareRepository,
   config: AppConfig,
-  verifiers: AuthVerifiers
+  verifiers: AuthVerifiers,
+  mapPinsCache?: MapPinsResponseCache
 ): Promise<void> {
   // 4.1 אימות חשבון Google ללא כתובת מייל (Scope: openid בלבד) — POST /api/v1/auth/google
   app.post('/api/v1/auth/google', async (req, reply) => {
@@ -292,6 +294,9 @@ export async function registerAuthAndReportsRoutes(
       throw err;
     }
 
+    // רענון מיידי של מטמון סיכות המפה לאחר הוספת/עדכון דיווח מחיר
+    mapPinsCache?.invalidateAll();
+
     // 6. תשובה אחידה תמיד (200 OK — אפס אורקל קיום!)
     return {
       status: 'recorded',
@@ -363,6 +368,9 @@ export async function registerAuthAndReportsRoutes(
       dedupToken,
       ageGroup,
     });
+
+    // רענון מיידי של מטמון סיכות המפה לאחר ביטול דיווח
+    mapPinsCache?.invalidateAll();
 
     // תשובה אחידה תמיד (200 OK — ללא חיווי אם היה קיים דיווח!)
     return {
