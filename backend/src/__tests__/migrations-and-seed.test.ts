@@ -8,9 +8,9 @@ import {
 } from '../db/seed-dictionaries.js';
 
 describe('Dear Child Database Schema & Migrations (Part 4.2)', () => {
-  it('loads all 8 SQL migrations in lexical order with valid SHA-256 checksums', () => {
+  it('loads all 9 SQL migrations in lexical order with valid SHA-256 checksums', () => {
     const migrations = loadMigrationFiles();
-    expect(migrations).toHaveLength(8);
+    expect(migrations).toHaveLength(9);
     expect(migrations.map((m) => m.version)).toEqual([
       '001_extensions_roles_and_enums',
       '002_geodictionaries_and_regulated_benchmarks',
@@ -20,6 +20,7 @@ describe('Dear Child Database Schema & Migrations (Part 4.2)', () => {
       '006_expand_price_range_and_withdraw_age_group',
       '007_geocode_cache_and_etl_runs',
       '008_dedup_and_data_integrity',
+      '009_site_feedback',
     ]);
 
     const forbiddenBrandA = ['taf', 'map'].join('');

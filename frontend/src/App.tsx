@@ -3,6 +3,11 @@ import { AppHeader, MapColorMode } from './components/shell/AppHeader';
 import { ActiveFilters, FiltersBar } from './components/shell/FiltersBar';
 import { DaycareListTable } from './components/shell/DaycareListTable';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
+import { OnboardingModal } from './components/shell/OnboardingModal';
+import { ParentGuideModal } from './components/shell/ParentGuideModal';
+import { TermsAndPrivacyModal } from './components/shell/TermsAndPrivacyModal';
+import { ApiAndMcpModal } from './components/shell/ApiAndMcpModal';
+import { FeedbackModal } from './components/shell/FeedbackModal';
 import {
   AddressPin,
   DaycareMap,
@@ -10,26 +15,6 @@ import {
   MapViewportBounds,
 } from './components/map/DaycareMap';
 
-const OnboardingModal = lazy(() =>
-  import('./components/shell/OnboardingModal').then((m) => ({
-    default: m.OnboardingModal,
-  }))
-);
-const ParentGuideModal = lazy(() =>
-  import('./components/shell/ParentGuideModal').then((m) => ({
-    default: m.ParentGuideModal,
-  }))
-);
-const TermsAndPrivacyModal = lazy(() =>
-  import('./components/shell/TermsAndPrivacyModal').then((m) => ({
-    default: m.TermsAndPrivacyModal,
-  }))
-);
-const ApiAndMcpModal = lazy(() =>
-  import('./components/shell/ApiAndMcpModal').then((m) => ({
-    default: m.ApiAndMcpModal,
-  }))
-);
 const DaycareProfileModal = lazy(() =>
   import('./components/daycare/DaycareProfileModal').then((m) => ({
     default: m.DaycareProfileModal,
@@ -43,6 +28,11 @@ const ParentReportWizardModal = lazy(() =>
 const CorrectionRequestModal = lazy(() =>
   import('./components/crowdsourcing/CorrectionRequestModal').then((m) => ({
     default: m.CorrectionRequestModal,
+  }))
+);
+const AdminDashboardModal = lazy(() =>
+  import('./components/admin/AdminDashboardModal').then((m) => ({
+    default: m.AdminDashboardModal,
   }))
 );
 import {
@@ -140,6 +130,11 @@ const DearChildWorkspace: React.FC = () => {
   const [parentGuideOpen, setParentGuideOpen] = useState<boolean>(false);
   const [termsOpen, setTermsOpen] = useState<boolean>(false);
   const [apiMcpOpen, setApiMcpOpen] = useState<boolean>(false);
+  const [feedbackOpen, setFeedbackOpen] = useState<boolean>(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('admin') === '1';
+  });
   const [profileDaycare, setProfileDaycare] =
     useState<DaycareDetailDto | null>(null);
   const [reportModalState, setReportModalState] = useState<{
@@ -407,7 +402,9 @@ const DearChildWorkspace: React.FC = () => {
       onboardingOpen ||
       parentGuideOpen ||
       termsOpen ||
-      apiMcpOpen;
+      apiMcpOpen ||
+      feedbackOpen ||
+      adminOpen;
     if (!selectedId || anyModalOpen) return;
     const handleEscClearSelection = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -425,6 +422,8 @@ const DearChildWorkspace: React.FC = () => {
     parentGuideOpen,
     termsOpen,
     apiMcpOpen,
+    feedbackOpen,
+    adminOpen,
   ]);
 
   // ייצוא תוצאות החיפוש לקובץ Excel מעוצב (.xlsx) בעברית (RTL)
@@ -446,6 +445,7 @@ const DearChildWorkspace: React.FC = () => {
         onOpenParentGuideModal={() => setParentGuideOpen(true)}
         onOpenTermsModal={() => setTermsOpen(true)}
         onOpenApiMcpModal={() => setApiMcpOpen(true)}
+        onOpenFeedbackModal={() => setFeedbackOpen(true)}
         onExportExcel={handleExportExcel}
       />
 
@@ -630,6 +630,27 @@ const DearChildWorkspace: React.FC = () => {
           <ApiAndMcpModal
             open={apiMcpOpen}
             onClose={() => setApiMcpOpen(false)}
+          />
+        )}
+
+        {feedbackOpen && (
+          <FeedbackModal
+            open={feedbackOpen}
+            onClose={() => setFeedbackOpen(false)}
+          />
+        )}
+
+        {adminOpen && (
+          <AdminDashboardModal
+            open={adminOpen}
+            onClose={() => {
+              setAdminOpen(false);
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('admin');
+                window.history.replaceState({}, '', url.toString());
+              }
+            }}
           />
         )}
       </Suspense>

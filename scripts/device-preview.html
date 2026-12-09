@@ -188,6 +188,9 @@
           <input id="customH" type="number" min="400" max="2160" aria-label="גובה בפיקסלים" />
           <span id="zoomBadge" class="meta-badge">100%</span>
           <button id="reloadBtn" type="button" title="רענון האתר">⟳</button>
+          <button id="adminToggleBtn" type="button" title="מעבר למסך הניהול (?admin=1)">
+            🛠️ אדמין
+          </button>
           <a class="btn-link" href="http://localhost:3000" target="_blank" rel="noopener" title="פתיחה ישירה בלשונית חדשה">
             ↗ ישיר
           </a>
@@ -228,6 +231,7 @@
       const rotateBtn = document.getElementById('rotateBtn');
       const fitBtn = document.getElementById('fitBtn');
       const reloadBtn = document.getElementById('reloadBtn');
+      const adminToggleBtn = document.getElementById('adminToggleBtn');
       const zoomBadge = document.getElementById('zoomBadge');
       const stage = document.getElementById('stage');
       const frame = document.getElementById('deviceFrame');
@@ -300,6 +304,14 @@
       });
       reloadBtn.addEventListener('click', () => {
         iframe.src = iframe.src;
+      });
+      let isAdminMode = false;
+      adminToggleBtn.addEventListener('click', () => {
+        isAdminMode = !isAdminMode;
+        adminToggleBtn.classList.toggle('active', isAdminMode);
+        iframe.src = isAdminMode
+          ? 'http://localhost:3000/?admin=1'
+          : 'http://localhost:3000';
       });
       window.addEventListener('resize', applySize);
 

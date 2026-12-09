@@ -13,6 +13,7 @@ import {
   PostgresDaycareRepository,
 } from './db/daycare-repository.js';
 import { registerMcpRoutes } from './mcp/mcp-server.js';
+import { registerAdminRoutes } from './routes/admin-routes.js';
 import { registerAuthAndReportsRoutes } from './routes/auth-and-reports-routes.js';
 import {
   encodeCompactMapPins,
@@ -89,7 +90,7 @@ export async function buildServer(
   // 2. Public Read-Only REST API Endpoints (app_public_ro)
   await registerPublicRoutes(app, repository, config.activeSchoolYear, mapPinsCache);
 
-  // 3. Zero-PII Auth, Blind Upsert, Blind Withdraw & Corrections Endpoints (app_backend_write)
+  // 3. Zero-PII Auth, Blind Upsert, Blind Withdraw, Corrections & Feedback Endpoints (app_backend_write)
   await registerAuthAndReportsRoutes(
     app,
     repository,
@@ -97,6 +98,9 @@ export async function buildServer(
     verifiers,
     mapPinsCache
   );
+
+  // 3b. Admin Moderation Endpoints (Zero-Email Google sub SHA-256 allowlist)
+  await registerAdminRoutes(app, repository, config, mapPinsCache);
 
   // 4. MCP Server Endpoints (/mcp — yaldi-hayakar-mcp, Read-Only app_public_ro)
   await registerMcpRoutes(app, repository, config.activeSchoolYear);

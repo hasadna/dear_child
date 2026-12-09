@@ -783,4 +783,148 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
 
     await app.close();
   });
+
+  it('accepts anonymous site feedback (Zero-PII) and gates /api/v1/admin/* by SHA-256 Google sub hash', async () => {
+    const { hashAdminGoogleSub } = await import('../routes/admin-routes.js');
+    const adminSubHash = hashAdminGoogleSub('admin-google-sub-999');
+
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      ADMIN_GOOGLE_SUB_HASHES: adminSubHash,
+    });
+    const repo = new InMemoryDaycareRepository();
+    const app = await buildServer({
+      config,
+      repository: repo,
+      verifiers: {
+        verifyGoogleIdToken: async (token) =>
+          token === 'admin-token'
+            ? { sub: 'admin-google-sub-999' }
+            : { sub: 'regular-parent-sub-111' },
+        verifyTurnstileToken: async (t) => Boolean(t),
+      },
+    });
+
+    // 1. Validation: missing category or short text -> 422
+    const badRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/feedback',
+      payload: {
+        category: 'invalid_cat',
+        message_text: 'היי',
+        turnstile_token: 'ok',
+      },
+    });
+    expect(badRes.statusCode).toBe(422);
+
+    // 2. Valid anonymous feedback -> 200
+    const fbRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/feedback',
+      payload: {
+        category: 'improvement_suggestion',
+        message_text: 'כדאי להוסיף סינון לפי מרחק הליכה',
+        viewport_kind: 'mobile',
+        turnstile_token: 'ok',
+      },
+    });
+    expect(fbRes.statusCode).toBe(200);
+    const feedbackId = fbRes.json().feedback_id as string;
+    expect(feedbackId).toBeTruthy();
+
+    // 3. Unauthenticated admin access -> 401
+    const unauthOverview = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/overview',
+    });
+    expect(unauthOverview.statusCode).toBe(401);
+
+    // 4. Non-admin Google user -> /admin/me shows sub_hash & is_admin=false, /admin/overview -> 403
+    const nonAdminAuth = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/google',
+      payload: { id_token: 'parent-token' },
+    });
+    const parentCookie = nonAdminAuth.cookies.find(
+      (c) => c.name === 'yh_auth_session'
+    );
+    const parentMe = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/me',
+      cookies: { yh_auth_session: parentCookie!.value },
+    });
+    expect(parentMe.json().authenticated).toBe(true);
+    expect(parentMe.json().is_admin).toBe(false);
+    expect(parentMe.json().sub_hash).toMatch(/^[0-9a-f]{64}$/);
+
+    const parentForbidden = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/feedback',
+      cookies: { yh_auth_session: parentCookie!.value },
+    });
+    expect(parentForbidden.statusCode).toBe(403);
+
+    // 5. Authorized admin Google user -> full access & status update
+    const adminAuth = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/google',
+      payload: { id_token: 'admin-token' },
+    });
+    const adminCookie = adminAuth.cookies.find(
+      (c) => c.name === 'yh_auth_session'
+    );
+
+    const adminMe = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/me',
+      cookies: { yh_auth_session: adminCookie!.value },
+    });
+    expect(adminMe.json().is_admin).toBe(true);
+    expect(adminMe.json().sub_hash).toBe(adminSubHash);
+
+    const adminFb = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/feedback',
+      cookies: { yh_auth_session: adminCookie!.value },
+    });
+    expect(adminFb.statusCode).toBe(200);
+    expect(adminFb.json().items).toHaveLength(1);
+    expect(adminFb.json().items[0].category).toBe('improvement_suggestion');
+
+    const patchFb = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/feedback/${feedbackId}`,
+      cookies: { yh_auth_session: adminCookie!.value },
+      payload: {
+        status: 'resolved',
+        category: 'site_bug',
+        message_text: 'טקסט משוב מעודכן לאחר עריכה',
+      },
+    });
+    expect(patchFb.statusCode).toBe(200);
+
+    const overview = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/overview',
+      cookies: { yh_auth_session: adminCookie!.value },
+    });
+    expect(overview.statusCode).toBe(200);
+    expect(overview.json().stats.open_feedback_count).toBe(0);
+
+    const delFb = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/feedback/${feedbackId}`,
+      cookies: { yh_auth_session: adminCookie!.value },
+    });
+    expect(delFb.statusCode).toBe(200);
+
+    const afterDel = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/feedback',
+      cookies: { yh_auth_session: adminCookie!.value },
+    });
+    expect(afterDel.json().items).toHaveLength(0);
+
+    await app.close();
+  });
 });

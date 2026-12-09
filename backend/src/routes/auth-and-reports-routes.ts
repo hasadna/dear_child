@@ -3,6 +3,7 @@ import { AppConfig } from '../config/env.js';
 import {
   CorrectionRequestRecord,
   DaycareRepository,
+  SiteFeedbackCategory,
   SizeBucket,
   TriStateStatus,
 } from '../db/daycare-repository.js';
@@ -50,6 +51,18 @@ const VALID_ISSUE_CATEGORIES = new Set<CorrectionRequestRecord['issue_category']
   'wrong_address_or_location',
   'wrong_license_status',
   'other_factual_error',
+]);
+const VALID_FEEDBACK_CATEGORIES = new Set<SiteFeedbackCategory>([
+  'site_bug',
+  'improvement_suggestion',
+  'question_or_feature',
+  'general_other',
+]);
+const VALID_VIEWPORT_KINDS = new Set<'mobile' | 'tablet' | 'desktop' | 'unknown'>([
+  'mobile',
+  'tablet',
+  'desktop',
+  'unknown',
 ]);
 
 function currentUtcYearMonth(): string {
@@ -104,7 +117,7 @@ export async function registerAuthAndReportsRoutes(
       httpOnly: true,
       secure: config.nodeEnv === 'production',
       sameSite: 'lax',
-      path: '/api/v1/reports',
+      path: '/api/v1',
       maxAge: 900,
     });
 
@@ -423,6 +436,60 @@ export async function registerAuthAndReportsRoutes(
       status: 'received',
       request_id: requestId,
       message_he: 'תודה! הפנייה נקלטה ותיבדק.',
+    };
+  });
+
+  // 4.5 משוב אנונימי והצעות לשיפור האתר (Zero-PII) — POST /api/v1/feedback
+  app.post('/api/v1/feedback', async (req, reply) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const turnstileToken =
+      typeof body.turnstile_token === 'string' ? body.turnstile_token : '';
+    const turnstileOk = await verifiers.verifyTurnstileToken(turnstileToken);
+    if (!turnstileOk) {
+      reply.code(403);
+      return {
+        error_code: 'TURNSTILE_VERIFICATION_FAILED',
+        message_he: 'אימות האבטחה (Turnstile) נכשל.',
+      };
+    }
+
+    const category = body.category as SiteFeedbackCategory;
+    const messageText =
+      typeof body.message_text === 'string' ? body.message_text.trim() : '';
+    const rawViewport =
+      typeof body.viewport_kind === 'string'
+        ? (body.viewport_kind.trim() as 'mobile' | 'tablet' | 'desktop' | 'unknown')
+        : 'unknown';
+    const viewportKind = VALID_VIEWPORT_KINDS.has(rawViewport)
+      ? rawViewport
+      : 'unknown';
+
+    if (!VALID_FEEDBACK_CATEGORIES.has(category)) {
+      reply.code(422);
+      return {
+        error_code: 'VALIDATION_ERROR',
+        message_he: 'יש לבחור קטגוריית משוב תקנית.',
+      };
+    }
+
+    if (messageText.length < 5 || messageText.length > 2000) {
+      reply.code(422);
+      return {
+        error_code: 'VALIDATION_ERROR',
+        message_he: 'יש להזין משוב באורך של 5 עד 2,000 תווים.',
+      };
+    }
+
+    const feedbackId = await repo.createSiteFeedback({
+      category,
+      messageText,
+      viewportKind,
+    });
+
+    return {
+      status: 'received',
+      feedback_id: feedbackId,
+      message_he: 'תודה רבה! המשוב שלך נקלט ויעזור לנו לשפר את האתר.',
     };
   });
 }

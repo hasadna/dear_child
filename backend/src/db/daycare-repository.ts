@@ -350,6 +350,51 @@ export interface CorrectionRequestRecord {
   reported_month: string;
 }
 
+export type SiteFeedbackCategory =
+  | 'site_bug'
+  | 'improvement_suggestion'
+  | 'question_or_feature'
+  | 'general_other';
+
+export type SiteFeedbackStatus = 'new' | 'resolved' | 'archived';
+
+export interface SiteFeedbackRecord {
+  feedback_id: string;
+  category: SiteFeedbackCategory;
+  message_text: string;
+  viewport_kind: 'mobile' | 'tablet' | 'desktop' | 'unknown';
+  status: SiteFeedbackStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminOverviewStats {
+  active_daycares_count: number;
+  latest_etl_checked_at: string | null;
+  active_parent_reports_count: number;
+  open_feedback_count: number;
+  open_corrections_count: number;
+}
+
+export interface AdminCorrectionListItem extends CorrectionRequestRecord {
+  daycare_name: string | null;
+  city_name_he: string | null;
+}
+
+export interface AdminRecentReportItem {
+  submission_id: string;
+  daycare_id: string;
+  daycare_name: string;
+  city_name_he: string;
+  school_year: number;
+  age_group: DaycareAgeGroup;
+  framework_track: FrameworkTrack;
+  monthly_list_price_nis: number;
+  reported_month: string;
+  source_type: ReportSourceType;
+  is_flagged_hidden: boolean;
+}
+
 export interface DaycareRepository {
   searchDaycares(query: DaycareSearchQuery): Promise<{
     totalCount: number;
@@ -410,9 +455,38 @@ export interface DaycareRepository {
   ): Promise<CorrectionRequestRecord[]>;
   resolveCorrectionRequest(params: {
     requestId: string;
-    newStatus: 'resolved' | 'rejected';
+    newStatus: 'resolved' | 'rejected' | 'pending';
     hideSubmissionId?: string;
   }): Promise<boolean>;
+  createSiteFeedback(params: {
+    category: SiteFeedbackCategory;
+    messageText: string;
+    viewportKind: 'mobile' | 'tablet' | 'desktop' | 'unknown';
+  }): Promise<string>;
+  listSiteFeedback(filter?: {
+    category?: SiteFeedbackCategory;
+    status?: SiteFeedbackStatus;
+    limit?: number;
+  }): Promise<SiteFeedbackRecord[]>;
+  updateSiteFeedback(
+    feedbackId: string,
+    patch: {
+      status?: SiteFeedbackStatus;
+      category?: SiteFeedbackCategory;
+      messageText?: string;
+    }
+  ): Promise<boolean>;
+  deleteSiteFeedback(feedbackId: string): Promise<boolean>;
+  deleteCorrectionRequest(requestId: string): Promise<boolean>;
+  getAdminOverviewStats(): Promise<AdminOverviewStats>;
+  listCorrectionRequestsWithDaycare(
+    status?: CorrectionRequestRecord['status']
+  ): Promise<AdminCorrectionListItem[]>;
+  listRecentParentReports(limit?: number): Promise<AdminRecentReportItem[]>;
+  setParentReportHidden(
+    submissionId: string,
+    isHidden: boolean
+  ): Promise<boolean>;
 }
 
 function computePercentile(sortedValues: number[], p: number): number {
@@ -1882,9 +1956,11 @@ export class InMemoryDaycareRepository implements DaycareRepository {
     return this.corrections.filter((c) => c.status === status);
   }
 
+  private readonly feedbacks: SiteFeedbackRecord[] = [];
+
   async resolveCorrectionRequest(params: {
     requestId: string;
-    newStatus: 'resolved' | 'rejected';
+    newStatus: 'resolved' | 'rejected' | 'pending';
     hideSubmissionId?: string;
   }): Promise<boolean> {
     const req = this.corrections.find((c) => c.request_id === params.requestId);
@@ -1899,6 +1975,140 @@ export class InMemoryDaycareRepository implements DaycareRepository {
         sub.is_flagged_hidden = true;
       }
     }
+    return true;
+  }
+
+  async createSiteFeedback(params: {
+    category: SiteFeedbackCategory;
+    messageText: string;
+    viewportKind: 'mobile' | 'tablet' | 'desktop' | 'unknown';
+  }): Promise<string> {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.feedbacks.unshift({
+      feedback_id: id,
+      category: params.category,
+      message_text: params.messageText,
+      viewport_kind: params.viewportKind,
+      status: 'new',
+      created_at: now,
+      updated_at: now,
+    });
+    return id;
+  }
+
+  async listSiteFeedback(filter?: {
+    category?: SiteFeedbackCategory;
+    status?: SiteFeedbackStatus;
+    limit?: number;
+  }): Promise<SiteFeedbackRecord[]> {
+    let rows = [...this.feedbacks];
+    if (filter?.category) {
+      rows = rows.filter((f) => f.category === filter.category);
+    }
+    if (filter?.status) {
+      rows = rows.filter((f) => f.status === filter.status);
+    }
+    return rows.slice(0, filter?.limit ?? 200);
+  }
+
+  async updateSiteFeedback(
+    feedbackId: string,
+    patch: {
+      status?: SiteFeedbackStatus;
+      category?: SiteFeedbackCategory;
+      messageText?: string;
+    }
+  ): Promise<boolean> {
+    const item = this.feedbacks.find((f) => f.feedback_id === feedbackId);
+    if (!item) return false;
+    if (patch.status) item.status = patch.status;
+    if (patch.category) item.category = patch.category;
+    if (typeof patch.messageText === 'string') {
+      item.message_text = patch.messageText;
+    }
+    item.updated_at = new Date().toISOString();
+    return true;
+  }
+
+  async deleteSiteFeedback(feedbackId: string): Promise<boolean> {
+    const idx = this.feedbacks.findIndex((f) => f.feedback_id === feedbackId);
+    if (idx < 0) return false;
+    this.feedbacks.splice(idx, 1);
+    return true;
+  }
+
+  async deleteCorrectionRequest(requestId: string): Promise<boolean> {
+    const idx = this.corrections.findIndex((c) => c.request_id === requestId);
+    if (idx < 0) return false;
+    this.corrections.splice(idx, 1);
+    return true;
+  }
+
+  async getAdminOverviewStats(): Promise<AdminOverviewStats> {
+    const latestChecked =
+      this.daycares
+        .map((d) => d.official_last_checked_at)
+        .filter(Boolean)
+        .sort()
+        .pop() || null;
+    return {
+      active_daycares_count: this.daycares.length,
+      latest_etl_checked_at: latestChecked,
+      active_parent_reports_count: this.submissions.filter(
+        (s) => !s.is_flagged_hidden
+      ).length,
+      open_feedback_count: this.feedbacks.filter((f) => f.status === 'new')
+        .length,
+      open_corrections_count: this.corrections.filter(
+        (c) => c.status === 'pending'
+      ).length,
+    };
+  }
+
+  async listCorrectionRequestsWithDaycare(
+    status?: CorrectionRequestRecord['status']
+  ): Promise<AdminCorrectionListItem[]> {
+    const base = await this.listCorrectionRequests(status);
+    return base.map((c) => {
+      const dc = this.daycares.find((d) => d.daycare_id === c.daycare_id);
+      return {
+        ...c,
+        daycare_name: dc?.display_name ?? null,
+        city_name_he: dc?.city_name_he ?? null,
+      };
+    });
+  }
+
+  async listRecentParentReports(limit = 100): Promise<AdminRecentReportItem[]> {
+    return [...this.submissions]
+      .reverse()
+      .slice(0, limit)
+      .map((s) => {
+        const dc = this.daycares.find((d) => d.daycare_id === s.daycare_id);
+        return {
+          submission_id: s.submission_id,
+          daycare_id: s.daycare_id,
+          daycare_name: dc?.display_name || 'מסגרת לא ידועה',
+          city_name_he: dc?.city_name_he || '',
+          school_year: s.school_year,
+          age_group: s.age_group,
+          framework_track: s.framework_track,
+          monthly_list_price_nis: s.monthly_list_price_nis,
+          reported_month: s.reported_month,
+          source_type: s.source_type,
+          is_flagged_hidden: s.is_flagged_hidden,
+        };
+      });
+  }
+
+  async setParentReportHidden(
+    submissionId: string,
+    isHidden: boolean
+  ): Promise<boolean> {
+    const sub = this.submissions.find((s) => s.submission_id === submissionId);
+    if (!sub) return false;
+    sub.is_flagged_hidden = isHidden;
     return true;
   }
 }
@@ -3324,10 +3534,10 @@ export class PostgresDaycareRepository implements DaycareRepository {
 
   async resolveCorrectionRequest(params: {
     requestId: string;
-    newStatus: 'resolved' | 'rejected';
+    newStatus: 'resolved' | 'rejected' | 'pending';
     hideSubmissionId?: string;
   }) {
-    await this.writePool.query(
+    const res = await this.writePool.query(
       'UPDATE app_private.correction_requests SET status = $1 WHERE request_id = $2::UUID',
       [params.newStatus, params.requestId]
     );
@@ -3337,6 +3547,207 @@ export class PostgresDaycareRepository implements DaycareRepository {
         [params.hideSubmissionId]
       );
     }
-    return true;
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async createSiteFeedback(params: {
+    category: SiteFeedbackCategory;
+    messageText: string;
+    viewportKind: 'mobile' | 'tablet' | 'desktop' | 'unknown';
+  }): Promise<string> {
+    const res = await this.writePool.query<{ feedback_id: string }>(
+      `
+      INSERT INTO app_private.site_feedback (
+        category, message_text, viewport_kind
+      ) VALUES ($1, $2, $3)
+      RETURNING feedback_id
+      `,
+      [params.category, params.messageText, params.viewportKind]
+    );
+    return res.rows[0].feedback_id;
+  }
+
+  async listSiteFeedback(filter?: {
+    category?: SiteFeedbackCategory;
+    status?: SiteFeedbackStatus;
+    limit?: number;
+  }): Promise<SiteFeedbackRecord[]> {
+    const clauses: string[] = [];
+    const values: unknown[] = [];
+    if (filter?.category) {
+      values.push(filter.category);
+      clauses.push(`category = $${values.length}`);
+    }
+    if (filter?.status) {
+      values.push(filter.status);
+      clauses.push(`status = $${values.length}`);
+    }
+    const limit = Math.min(500, Math.max(1, filter?.limit ?? 200));
+    values.push(limit);
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const res = await this.writePool.query<SiteFeedbackRecord>(
+      `
+      SELECT
+        feedback_id,
+        category,
+        message_text,
+        viewport_kind,
+        status,
+        created_at::TEXT AS created_at,
+        updated_at::TEXT AS updated_at
+      FROM app_private.site_feedback
+      ${whereSql}
+      ORDER BY created_at DESC
+      LIMIT $${values.length}
+      `,
+      values
+    );
+    return res.rows;
+  }
+
+  async updateSiteFeedback(
+    feedbackId: string,
+    patch: {
+      status?: SiteFeedbackStatus;
+      category?: SiteFeedbackCategory;
+      messageText?: string;
+    }
+  ): Promise<boolean> {
+    const sets: string[] = ['updated_at = NOW()'];
+    const values: unknown[] = [];
+    if (patch.status) {
+      values.push(patch.status);
+      sets.push(`status = $${values.length}`);
+    }
+    if (patch.category) {
+      values.push(patch.category);
+      sets.push(`category = $${values.length}`);
+    }
+    if (typeof patch.messageText === 'string') {
+      values.push(patch.messageText);
+      sets.push(`message_text = $${values.length}`);
+    }
+    values.push(feedbackId);
+    const res = await this.writePool.query(
+      `
+      UPDATE app_private.site_feedback
+      SET ${sets.join(', ')}
+      WHERE feedback_id = $${values.length}::UUID
+      `,
+      values
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async deleteSiteFeedback(feedbackId: string): Promise<boolean> {
+    const res = await this.writePool.query(
+      'DELETE FROM app_private.site_feedback WHERE feedback_id = $1::UUID',
+      [feedbackId]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async deleteCorrectionRequest(requestId: string): Promise<boolean> {
+    const res = await this.writePool.query(
+      'DELETE FROM app_private.correction_requests WHERE request_id = $1::UUID',
+      [requestId]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async getAdminOverviewStats(): Promise<AdminOverviewStats> {
+    const [daycaresRes, reportsRes, feedbackRes, correctionsRes] =
+      await Promise.all([
+        this.roPool.query<{ cnt: string; latest: string | null }>(
+          `SELECT COUNT(*)::TEXT AS cnt, MAX(official_last_checked_at)::TEXT AS latest FROM public.daycares WHERE is_official_source = TRUE AND is_active_in_registry = TRUE`
+        ),
+        this.writePool.query<{ cnt: string }>(
+          `SELECT COUNT(*)::TEXT AS cnt FROM app_private.survey_submissions WHERE is_flagged_hidden = FALSE`
+        ),
+        this.writePool.query<{ cnt: string }>(
+          `SELECT COUNT(*)::TEXT AS cnt FROM app_private.site_feedback WHERE status = 'new'`
+        ),
+        this.writePool.query<{ cnt: string }>(
+          `SELECT COUNT(*)::TEXT AS cnt FROM app_private.correction_requests WHERE status = 'pending'`
+        ),
+      ]);
+
+    return {
+      active_daycares_count: Number(daycaresRes.rows[0]?.cnt ?? 0),
+      latest_etl_checked_at: daycaresRes.rows[0]?.latest ?? null,
+      active_parent_reports_count: Number(reportsRes.rows[0]?.cnt ?? 0),
+      open_feedback_count: Number(feedbackRes.rows[0]?.cnt ?? 0),
+      open_corrections_count: Number(correctionsRes.rows[0]?.cnt ?? 0),
+    };
+  }
+
+  async listCorrectionRequestsWithDaycare(
+    status?: CorrectionRequestRecord['status']
+  ): Promise<AdminCorrectionListItem[]> {
+    const values: unknown[] = [];
+    const whereSql = status ? (values.push(status), 'WHERE cr.status = $1') : '';
+    const res = await this.writePool.query<AdminCorrectionListItem>(
+      `
+      SELECT
+        cr.request_id,
+        cr.daycare_id,
+        cr.issue_category,
+        cr.structured_details,
+        cr.status,
+        cr.reported_month,
+        d.display_name AS daycare_name,
+        c.city_name_he
+      FROM app_private.correction_requests cr
+      LEFT JOIN public.daycares d ON d.daycare_id = cr.daycare_id
+      LEFT JOIN public.cities c ON c.city_code = d.city_code
+      ${whereSql}
+      ORDER BY cr.reported_month DESC, cr.request_id DESC
+      LIMIT 300
+      `,
+      values
+    );
+    return res.rows;
+  }
+
+  async listRecentParentReports(limit = 100): Promise<AdminRecentReportItem[]> {
+    const safeLimit = Math.min(300, Math.max(1, limit));
+    const res = await this.writePool.query<AdminRecentReportItem>(
+      `
+      SELECT
+        s.submission_id,
+        s.daycare_id,
+        COALESCE(d.display_name, 'מסגרת לא ידועה') AS daycare_name,
+        COALESCE(c.city_name_he, '') AS city_name_he,
+        s.school_year,
+        s.age_group::TEXT AS age_group,
+        s.framework_track::TEXT AS framework_track,
+        s.monthly_list_price_nis,
+        s.reported_month,
+        s.source_type::TEXT AS source_type,
+        s.is_flagged_hidden
+      FROM app_private.survey_submissions s
+      LEFT JOIN public.daycares d ON d.daycare_id = s.daycare_id
+      LEFT JOIN public.cities c ON c.city_code = d.city_code
+      ORDER BY s.reported_month DESC, s.submission_id DESC
+      LIMIT $1
+      `,
+      [safeLimit]
+    );
+    return res.rows;
+  }
+
+  async setParentReportHidden(
+    submissionId: string,
+    isHidden: boolean
+  ): Promise<boolean> {
+    const res = await this.writePool.query(
+      `
+      UPDATE app_private.survey_submissions
+      SET is_flagged_hidden = $1
+      WHERE submission_id = $2::UUID
+      `,
+      [isHidden, submissionId]
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 }

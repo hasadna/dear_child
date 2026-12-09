@@ -1748,3 +1748,290 @@ export async function submitCorrectionRequest(
     confirmation_message_he: 'תודה! הפנייה נקלטה ותיבדק.',
   };
 }
+
+export type SiteFeedbackCategory =
+  | 'site_bug'
+  | 'improvement_suggestion'
+  | 'question_or_feature'
+  | 'general_other';
+
+export type SiteFeedbackStatus = 'new' | 'resolved' | 'archived';
+
+export interface SiteFeedbackDto {
+  feedback_id: string;
+  category: SiteFeedbackCategory;
+  message_text: string;
+  viewport_kind: 'mobile' | 'tablet' | 'desktop' | 'unknown';
+  status: SiteFeedbackStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminMeDto {
+  authenticated: boolean;
+  is_admin: boolean;
+  sub_hash: string | null;
+  admin_configured: boolean;
+}
+
+export interface AdminOverviewDto {
+  active_daycares_count: number;
+  latest_etl_checked_at: string | null;
+  active_parent_reports_count: number;
+  open_feedback_count: number;
+  open_corrections_count: number;
+}
+
+export interface AdminCorrectionDto {
+  request_id: string;
+  daycare_id: string;
+  daycare_name: string | null;
+  city_name_he: string | null;
+  issue_category: string;
+  structured_details: Record<string, unknown>;
+  status: 'pending' | 'resolved' | 'rejected';
+  reported_month: string;
+}
+
+export interface AdminRecentReportDto {
+  submission_id: string;
+  daycare_id: string;
+  daycare_name: string;
+  city_name_he: string;
+  school_year: number;
+  age_group: string;
+  framework_track: string;
+  monthly_list_price_nis: number;
+  reported_month: string;
+  source_type: string;
+  is_flagged_hidden: boolean;
+}
+
+/**
+ * שליחת משוב אנונימי כללי על האתר (Zero-PII — ללא שום פרט מזהה)
+ */
+export async function submitSiteFeedback(payload: {
+  category: SiteFeedbackCategory;
+  message_text: string;
+  turnstile_token: string;
+}): Promise<{
+  status: 'accepted' | 'error';
+  message_he: string;
+}> {
+  const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const viewportKind: 'mobile' | 'tablet' | 'desktop' | 'unknown' =
+    width <= 0
+      ? 'unknown'
+      : width < 768
+        ? 'mobile'
+        : width < 1024
+          ? 'tablet'
+          : 'desktop';
+
+  try {
+    const res = await fetch('/api/v1/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: payload.category,
+        message_text: payload.message_text.trim(),
+        viewport_kind: viewportKind,
+        turnstile_token: payload.turnstile_token,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      return {
+        status: 'accepted',
+        message_he:
+          data.message_he ||
+          'תודה רבה! המשוב שלך נקלט ויעזור לנו לשפר את האתר.',
+      };
+    }
+    return {
+      status: 'error',
+      message_he: data.message_he || 'אירעה שגיאה בשליחת המשוב. נסו שוב.',
+    };
+  } catch {
+    return {
+      status: 'error',
+      message_he: 'לא ניתן להתחבר לשרת כרגע. נסו שוב בעוד רגע.',
+    };
+  }
+}
+
+export async function authenticateGoogleForAdmin(): Promise<{
+  ok: boolean;
+  message_he?: string;
+}> {
+  try {
+    const idToken = await obtainGoogleIdToken();
+    const res = await fetch('/api/v1/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ id_token: idToken }),
+    });
+    if (res.ok) {
+      return { ok: true };
+    }
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: false,
+      message_he: data.message_he || 'האימות עם Google נכשל.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message_he:
+        err instanceof Error ? err.message : 'האימות עם Google בוטל או נכשל.',
+    };
+  }
+}
+
+export async function fetchAdminMe(): Promise<AdminMeDto> {
+  const res = await fetch('/api/v1/admin/me', {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    return {
+      authenticated: false,
+      is_admin: false,
+      sub_hash: null,
+      admin_configured: false,
+    };
+  }
+  return (await res.json()) as AdminMeDto;
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewDto | null> {
+  const res = await fetch('/api/v1/admin/overview', {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return (data.stats as AdminOverviewDto) || null;
+}
+
+export async function fetchAdminFeedback(filter?: {
+  category?: SiteFeedbackCategory | '';
+  status?: SiteFeedbackStatus | '';
+}): Promise<SiteFeedbackDto[]> {
+  const qs = new URLSearchParams();
+  if (filter?.category) qs.set('category', filter.category);
+  if (filter?.status) qs.set('status', filter.status);
+  const res = await fetch(
+    `/api/v1/admin/feedback${qs.toString() ? `?${qs.toString()}` : ''}`,
+    { credentials: 'include', headers: { Accept: 'application/json' } }
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.items) ? (data.items as SiteFeedbackDto[]) : [];
+}
+
+export async function updateAdminFeedback(
+  feedbackId: string,
+  patch: {
+    status?: SiteFeedbackStatus;
+    category?: SiteFeedbackCategory;
+    message_text?: string;
+  }
+): Promise<boolean> {
+  const res = await fetch(
+    `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }
+  );
+  return res.ok;
+}
+
+export async function deleteAdminFeedback(
+  feedbackId: string
+): Promise<boolean> {
+  const res = await fetch(
+    `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  return res.ok;
+}
+
+export async function deleteAdminCorrection(
+  requestId: string
+): Promise<boolean> {
+  const res = await fetch(
+    `/api/v1/admin/corrections/${encodeURIComponent(requestId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  return res.ok;
+}
+
+export async function fetchAdminCorrections(
+  status?: 'pending' | 'resolved' | 'rejected' | ''
+): Promise<AdminCorrectionDto[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const res = await fetch(`/api/v1/admin/corrections${qs}`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.items) ? (data.items as AdminCorrectionDto[]) : [];
+}
+
+export async function updateAdminCorrectionStatus(
+  requestId: string,
+  status: 'pending' | 'resolved' | 'rejected'
+): Promise<boolean> {
+  const res = await fetch(
+    `/api/v1/admin/corrections/${encodeURIComponent(requestId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }
+  );
+  return res.ok;
+}
+
+export async function fetchAdminRecentReports(): Promise<
+  AdminRecentReportDto[]
+> {
+  const res = await fetch('/api/v1/admin/reports/recent', {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.items)
+    ? (data.items as AdminRecentReportDto[])
+    : [];
+}
+
+export async function setAdminReportHidden(
+  submissionId: string,
+  isHidden: boolean
+): Promise<boolean> {
+  const res = await fetch(
+    `/api/v1/admin/reports/${encodeURIComponent(submissionId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_flagged_hidden: isHidden }),
+    }
+  );
+  return res.ok;
+}

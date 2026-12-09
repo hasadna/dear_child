@@ -26,9 +26,9 @@ export const ParentGuideModal: React.FC<ParentGuideModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="wizard-modal-card">
-        <div className="modal-top-bar">
-          <h2 id="parent-guide-title" className="wizard-title">
+      <div className="wizard-modal-card menu-modal-card">
+        <div className="menu-modal-header">
+          <h2 id="parent-guide-title" className="wizard-title" style={{ margin: 0 }}>
             📘 הגיל הרך — מדריך רישוי, פיקוח ומחירים להורים
           </h2>
           <button
@@ -41,7 +41,8 @@ export const ParentGuideModal: React.FC<ParentGuideModalProps> = ({
           </button>
         </div>
 
-        <div className="guide-sections-list">
+        <div className="menu-modal-body">
+          <div className="guide-sections-list">
           <section className="guide-card">
             <h3>1. גילאי לידה עד 3 (חוק הפיקוח על מעונות יום)</h3>
             <p>
@@ -94,12 +95,7 @@ export const ParentGuideModal: React.FC<ParentGuideModalProps> = ({
               </li>
             </ul>
           </section>
-        </div>
-
-        <div className="wizard-footer-nav" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="wizard-primary-btn" onClick={onClose}>
-            הבנתי, חזרה למפה
-          </button>
+          </div>
         </div>
       </div>
     </div>

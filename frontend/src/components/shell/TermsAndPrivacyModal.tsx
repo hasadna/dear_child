@@ -27,9 +27,9 @@ export const TermsAndPrivacyModal: React.FC<TermsAndPrivacyModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="wizard-modal-card">
-        <div className="modal-top-bar">
-          <h2 id="terms-privacy-title" className="wizard-title">
+      <div className="wizard-modal-card menu-modal-card">
+        <div className="menu-modal-header">
+          <h2 id="terms-privacy-title" className="wizard-title" style={{ margin: 0 }}>
             ⚖️ תנאי שימוש ומדיניות פרטיות
           </h2>
           <button
@@ -42,7 +42,8 @@ export const TermsAndPrivacyModal: React.FC<TermsAndPrivacyModalProps> = ({
           </button>
         </div>
 
-        <div className="draft-legal-banner">
+        <div className="menu-modal-body">
+          <div className="draft-legal-banner">
           <strong>שימו לב — נוסח טיוטה:</strong> מסמך זה מציג את עקרונות תנאי
           השימוש ומדיניות הפרטיות של המיזם ויעודכן בהמשך לנוסח המשפטי המחייב.
         </div>
@@ -129,12 +130,7 @@ export const TermsAndPrivacyModal: React.FC<TermsAndPrivacyModalProps> = ({
               הפרויקט.
             </p>
           </section>
-        </div>
-
-        <div className="wizard-footer-nav" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="wizard-primary-btn" onClick={onClose}>
-            סגירה
-          </button>
+          </div>
         </div>
       </div>
     </div>

@@ -306,13 +306,13 @@ export const ApiAndMcpModal: React.FC<ApiAndMcpModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="profile-modal-card api-docs-modal-wide">
-        <div className="modal-top-bar">
+      <div className="profile-modal-card api-docs-modal-wide menu-modal-card">
+        <div className="menu-modal-header">
           <div>
-            <h2 id="api-mcp-title" className="wizard-title">
+            <h2 id="api-mcp-title" className="wizard-title" style={{ margin: 0 }}>
               🔌 Public REST API ושרת MCP (מידע פתוח)
             </h2>
-            <p className="wizard-subtitle" style={{ marginTop: '4px' }}>
+            <p className="wizard-subtitle" style={{ margin: '4px 0 0' }}>
               גישה חופשית לקריאה בלבד (ללא מפתח API) ברישיון{' '}
               <strong>ODbL 1.0</strong> וללא מידע אישי מזהה (Zero-PII).
             </p>
@@ -327,7 +327,8 @@ export const ApiAndMcpModal: React.FC<ApiAndMcpModalProps> = ({
           </button>
         </div>
 
-        {/* 2 לשוניות: Public REST API ושרת MCP */}
+        <div className="menu-modal-body api-modal-body">
+          {/* 2 לשוניות: Public REST API ושרת MCP */}
         <div className="api-docs-tabs" role="tablist">
           <button
             type="button"
@@ -577,11 +578,6 @@ export const ApiAndMcpModal: React.FC<ApiAndMcpModalProps> = ({
             )}
           </div>
         </div>
-
-        <div className="wizard-footer-nav" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="wizard-primary-btn" onClick={onClose}>
-            סגירה
-          </button>
         </div>
       </div>
     </div>

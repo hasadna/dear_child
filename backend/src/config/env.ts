@@ -12,6 +12,7 @@ export interface AppConfig {
   quotaPepperSeparate: string;
   googleClientId: string;
   turnstileSecretKey: string;
+  adminGoogleSubHashes: string[];
   externalFacilitiesApiUrl: string;
   externalFacilitiesCsvUrl: string;
   obudgetFacilitiesUrl: string;
@@ -46,6 +47,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       'dev-only-quota-pepper-replace-with-vault-256bit-key',
     googleClientId: sanitizeOptionalSecret(env.GOOGLE_CLIENT_ID),
     turnstileSecretKey: sanitizeOptionalSecret(env.TURNSTILE_SECRET_KEY),
+    adminGoogleSubHashes: (env.ADMIN_GOOGLE_SUB_HASHES || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => /^[0-9a-f]{64}$/.test(s)),
     externalFacilitiesApiUrl:
       env.EXTERNAL_FACILITIES_API_URL || 'https://api-m5crpfzdeq-ez.a.run.app',
     externalFacilitiesCsvUrl: env.EXTERNAL_FACILITIES_CSV_URL || '',

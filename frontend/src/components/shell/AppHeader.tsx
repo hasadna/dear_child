@@ -9,6 +9,8 @@ interface AppHeaderProps {
   onOpenParentGuideModal: () => void;
   onOpenTermsModal: () => void;
   onOpenApiMcpModal: () => void;
+  onOpenFeedbackModal?: () => void;
+  onMenuOpen?: () => void;
   onExportExcel?: () => void;
 }
 
@@ -24,12 +26,32 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenParentGuideModal,
   onOpenTermsModal,
   onOpenApiMcpModal,
+  onOpenFeedbackModal,
+  onMenuOpen,
   onExportExcel,
 }) => {
   const [menuActive, setMenuActive] = useState(false);
+  const [instantCloseMenu, setInstantCloseMenu] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
-  useModalDismiss(menuActive, () => setMenuActive(false));
+  const openMenu = () => {
+    setInstantCloseMenu(false);
+    onMenuOpen?.();
+    setMenuActive(true);
+  };
+
+  const closeMenuSmooth = () => {
+    setInstantCloseMenu(false);
+    setMenuActive(false);
+  };
+
+  const closeMenuAndOpenModal = (openModal: () => void) => {
+    setInstantCloseMenu(true);
+    setMenuActive(false);
+    openModal();
+  };
+
+  useModalDismiss(menuActive, closeMenuSmooth);
 
   const handleShareApp = async () => {
     const shareUrl = window.location.origin;
@@ -83,7 +105,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             className="menu-button"
             aria-label="פתיחת תפריט ניווט ומידע"
             aria-expanded={menuActive}
-            onClick={() => setMenuActive(true)}
+            onClick={openMenu}
           />
 
           <div
@@ -132,13 +154,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <div
           className="menu-drawer-backdrop"
           aria-hidden="true"
-          onClick={() => setMenuActive(false)}
+          onClick={closeMenuSmooth}
         />
       )}
 
       {/* תפריט הניווט הנשלף */}
       <nav
-        className={`app-menu-drawer ${menuActive ? 'active' : ''}`}
+        className={`app-menu-drawer ${menuActive ? 'active' : ''} ${
+          instantCloseMenu ? 'instant-close' : ''
+        }`}
         aria-label="תפריט ראשי"
         aria-hidden={!menuActive}
       >
@@ -156,7 +180,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             type="button"
             className="modal-close-x-top"
             aria-label="סגירת תפריט"
-            onClick={() => setMenuActive(false)}
+            onClick={closeMenuSmooth}
           >
             ✕
           </button>
@@ -167,10 +191,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             className="menu-link info-item"
-            onClick={() => {
-              setMenuActive(false);
-              onOpenOnboardingModal();
-            }}
+            onClick={() => closeMenuAndOpenModal(onOpenOnboardingModal)}
           >
             <span>
               <strong>אודות &quot;ילדי היקר&quot;</strong>
@@ -180,10 +201,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             className="menu-link guide-item"
-            onClick={() => {
-              setMenuActive(false);
-              onOpenParentGuideModal();
-            }}
+            onClick={() => closeMenuAndOpenModal(onOpenParentGuideModal)}
           >
             <span>
               <strong>הגיל הרך — מדריך רישוי, פיקוח ומחירים</strong>
@@ -193,10 +211,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             className="menu-link terms-item"
-            onClick={() => {
-              setMenuActive(false);
-              onOpenTermsModal();
-            }}
+            onClick={() => closeMenuAndOpenModal(onOpenTermsModal)}
           >
             <span>
               <strong>תנאי שימוש ופרטיות</strong>
@@ -206,13 +221,22 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         <div className="drawer-section-label">קהילה ושקיפות</div>
         <div className="drawer-links-group">
+          {onOpenFeedbackModal && (
+            <button
+              type="button"
+              className="menu-link export-menu-item"
+              onClick={() => closeMenuAndOpenModal(onOpenFeedbackModal)}
+            >
+              <span>
+                <strong>💬 משוב והצעות לשיפור האתר</strong>
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className="menu-link api-mcp-item"
-            onClick={() => {
-              setMenuActive(false);
-              onOpenApiMcpModal();
-            }}
+            onClick={() => closeMenuAndOpenModal(onOpenApiMcpModal)}
           >
             <span>
               <strong>API ו-MCP</strong>
