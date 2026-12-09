@@ -142,10 +142,45 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
     [items]
   );
 
+  const MOBILE_BATCH_SIZE = 50;
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [mobileVisibleCount, setMobileVisibleCount] =
+    useState<number>(MOBILE_BATCH_SIZE);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobileViewport(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // איפוס כמות הגנים בטעינה הדרגתית במובייל כשהרשימה המסוננת משתנה
+  useEffect(() => {
+    setMobileVisibleCount(MOBILE_BATCH_SIZE);
+  }, [items]);
+
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * pageSize;
-  const visibleItems = sortedItems.slice(startIndex, startIndex + pageSize);
+  const visibleItems = isMobileViewport
+    ? sortedItems.slice(0, mobileVisibleCount)
+    : sortedItems.slice(startIndex, startIndex + pageSize);
+
+  const handleTableScroll = () => {
+    if (!isMobileViewport || !tableContainerRef.current) return;
+    const el = tableContainerRef.current;
+    if (
+      mobileVisibleCount < sortedItems.length &&
+      el.scrollHeight - el.scrollTop - el.clientHeight < 220
+    ) {
+      setMobileVisibleCount((prev) =>
+        Math.min(sortedItems.length, prev + MOBILE_BATCH_SIZE)
+      );
+    }
+  };
 
   // איפוס לעמוד 1 כאשר אורך הרשימה המסוננת קטן מהעמוד הנוכחי
   useEffect(() => {
@@ -154,17 +189,28 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
     }
   }, [currentPage, totalPages]);
 
-  // קפיצה אוטומטית לעמוד של הגן שנבחר על המפה + גלילה אליו
+  // קפיצה אוטומטית לעמוד / טווח של הגן שנבחר על המפה + גלילה אליו
   useEffect(() => {
     if (!selectedId) return;
     const idx = sortedItems.findIndex((it) => it.id === selectedId);
     if (idx >= 0) {
-      const targetPage = Math.floor(idx / pageSize) + 1;
-      if (targetPage !== safePage) {
-        setCurrentPage(targetPage);
+      if (isMobileViewport) {
+        if (idx >= mobileVisibleCount) {
+          setMobileVisibleCount(
+            Math.min(
+              sortedItems.length,
+              Math.ceil((idx + 1) / MOBILE_BATCH_SIZE) * MOBILE_BATCH_SIZE
+            )
+          );
+        }
+      } else {
+        const targetPage = Math.floor(idx / pageSize) + 1;
+        if (targetPage !== safePage) {
+          setCurrentPage(targetPage);
+        }
       }
     }
-  }, [selectedId, sortedItems, pageSize, safePage]);
+  }, [selectedId, sortedItems, pageSize, safePage, isMobileViewport, mobileVisibleCount]);
 
   // גלילה אוטומטית חלקה אל השורה הנבחרת בטבלה (למשל בעת לחיצה על סיכה במפה)
   useEffect(() => {
@@ -221,7 +267,11 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
         </button>
       </div>
 
-      <div className="app-table-scroll" ref={tableContainerRef}>
+      <div
+        className="app-table-scroll"
+        ref={tableContainerRef}
+        onScroll={handleTableScroll}
+      >
         <table className="app-table" aria-label="רשימת מעונות וגני ילדים">
           <thead>
             <tr>
@@ -231,7 +281,18 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
               <th scope="col">שם וכתובת</th>
               <th scope="col">גיל</th>
               <th scope="col">
-                מחיר ({formatHebrewYearShort(getActiveSchoolYear())})
+                <span className="header-price-line">
+                  מחיר{' '}
+                  <span className="header-year-sub">
+                    ({formatHebrewYearShort(getActiveSchoolYear())})
+                  </span>
+                </span>
+                <span className="mobile-median-inline">
+                  חציון:{' '}
+                  {cityMedianPriceNis !== null
+                    ? `₪${cityMedianPriceNis.toLocaleString()}`
+                    : '-'}
+                </span>
               </th>
               <th scope="col">רישוי</th>
             </tr>
@@ -478,7 +539,7 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
         </table>
       </div>
 
-      {items.length > 10 && (
+      {!isMobileViewport && items.length > 10 && (
         <div
           className="table-pagination-bar"
           role="navigation"

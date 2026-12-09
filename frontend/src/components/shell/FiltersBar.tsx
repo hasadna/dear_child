@@ -65,6 +65,7 @@ interface FiltersBarProps {
   addressFilter?: AddressFilterSummary | null;
   onAddressRadiusChange?: (meters: number) => void;
   onClearAddressFilter?: () => void;
+  resultsCount?: number;
 }
 
 const COLOR_MODE_OPTIONS: {
@@ -158,9 +159,12 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   addressFilter,
   onAddressRadiusChange,
   onClearAddressFilter,
+  resultsCount,
 }) => {
   const [expanded, setExpanded] = useState(true);
   const [openDialog, setOpenDialog] = useState<FilterDialogKey>(null);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileChipsExpanded, setMobileChipsExpanded] = useState(false);
   const [anchorPos, setAnchorPos] = useState<DropdownAnchorPos | null>(null);
   const [suggestions, setSuggestions] = useState<AutocompleteLocationDto[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -188,6 +192,7 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useModalDismiss(openDialog !== null, () => setOpenDialog(null));
+  useModalDismiss(mobileSheetOpen, () => setMobileSheetOpen(false));
 
   // סגירת dropdown בלחיצה מחוץ לתפריט ולכפתור הפותח
   useEffect(() => {
@@ -941,7 +946,97 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
 
       {expanded && (
         <div className="app-filters-tab">
-          <div className="filter-row">
+          {/* תצוגת מובייל (<768px): סרגל קומפקטי ללא גלילה רוחבית + שורת כתובת נפרדת */}
+          <div className="mobile-filters-controls">
+            <div className="mobile-filters-toolbar">
+              <button
+                type="button"
+                className={`mobile-filter-sheet-btn ${activeCategoryCount > 0 ? 'active' : ''}`}
+                aria-expanded={mobileSheetOpen}
+                aria-label="פתיחת חלונית סינון מסגרות"
+                onClick={() => {
+                  setOpenDialog(null);
+                  setMobileSheetOpen(true);
+                }}
+              >
+                <span>🎛️ סינון</span>
+                {activeCategoryCount > 0 && (
+                  <span className="mobile-filter-count-badge">
+                    {activeCategoryCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openDialog === 'color_mode'}
+                className={`mobile-color-mode-btn ${openDialog === 'color_mode' ? 'open' : ''}`}
+                onClick={(e) => handleTriggerClick('color_mode', e)}
+                aria-label="בחירת מצב צביעת סיכות המפה במובייל"
+              >
+                🎨 {activeColorModeMeta.shortLabel}
+              </button>
+
+              {(activeCategoryCount > 0 ||
+                filters.searchTerm.trim() !== '' ||
+                Boolean(addressFilter)) && (
+                <button
+                  type="button"
+                  className="mobile-reset-filters-btn"
+                  aria-label="איפוס כל הסינונים"
+                  onClick={() => {
+                    onFiltersChange({
+                      searchTerm: '',
+                      ageGroups: [],
+                      licensing: [],
+                      subsidy: [],
+                      features: [],
+                      priceMin: null,
+                      priceMax: null,
+                      hasPriceOnly: false,
+                    });
+                    onClearAddressFilter?.();
+                  }}
+                >
+                  ✕ איפוס
+                </button>
+              )}
+            </div>
+
+            {addressFilter && (
+              <div className="mobile-address-row" aria-label="כתובת ורדיוס נבחרים">
+                <span className="mobile-address-label" title={addressFilter.label}>
+                  🏠 {addressFilter.label}
+                </span>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={openDialog === 'radius'}
+                  className="mobile-radius-btn"
+                  onClick={(e) => handleTriggerClick('radius', e)}
+                >
+                  {formatRadiusCompact(addressFilter.radiusMeters)} ▾
+                </button>
+                {onClearAddressFilter && (
+                  <button
+                    type="button"
+                    className="mobile-address-clear-btn"
+                    aria-label="הסרת כתובת נבחרת"
+                    onClick={() => {
+                      if (openDialog === 'radius') setOpenDialog(null);
+                      onClearAddressFilter();
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* תצוגת דסקטופ וטאבלט (>=768px): שורת פילטרים מלאה */}
+          <div className="filter-row desktop-filter-row">
             <div className="filter-chips-group">
               <button
                 type="button"
@@ -1078,53 +1173,311 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
           </div>
 
           {(activeFilterChips.length > 0 || isPriceFilterActive) && (
-            <div className="active-filter-chips-row" aria-label="סינונים פעילים">
-              {isPriceFilterActive && (
-                <span className="active-filter-chip">
-                  <span>
-                    {filters.priceMin != null || filters.priceMax != null
-                      ? `מחיר: ₪${(filters.priceMin ?? PRICE_SLIDER_MIN).toLocaleString()}–₪${(filters.priceMax ?? PRICE_SLIDER_MAX).toLocaleString()}`
-                      : 'רק גנים עם דיווח מחיר'}
+            <div className="active-filter-chips-wrapper">
+              <div
+                className={`active-filter-chips-row ${mobileChipsExpanded ? 'mobile-expanded' : ''}`}
+                aria-label="סינונים פעילים"
+              >
+                {isPriceFilterActive && (
+                  <span className="active-filter-chip">
+                    <span>
+                      {filters.priceMin != null || filters.priceMax != null
+                        ? `מחיר: ₪${(filters.priceMin ?? PRICE_SLIDER_MIN).toLocaleString()}–₪${(filters.priceMax ?? PRICE_SLIDER_MAX).toLocaleString()}`
+                        : 'רק גנים עם דיווח מחיר'}
+                    </span>
+                    <button
+                      type="button"
+                      className="active-filter-chip-remove"
+                      aria-label="הסרת סינון מחיר"
+                      onClick={() =>
+                        onFiltersChange({
+                          ...filters,
+                          priceMin: null,
+                          priceMax: null,
+                          hasPriceOnly: false,
+                        })
+                      }
+                    >
+                      ✕
+                    </button>
                   </span>
-                  <button
-                    type="button"
-                    className="active-filter-chip-remove"
-                    aria-label="הסרת סינון מחיר"
-                    onClick={() =>
-                      onFiltersChange({
-                        ...filters,
-                        priceMin: null,
-                        priceMax: null,
-                        hasPriceOnly: false,
-                      })
-                    }
+                )}
+                {activeFilterChips.map((chip) => (
+                  <span
+                    key={`${chip.key}-${chip.value}`}
+                    className="active-filter-chip"
                   >
-                    ✕
-                  </button>
-                </span>
-              )}
-              {activeFilterChips.map((chip) => (
-                <span
-                  key={`${chip.key}-${chip.value}`}
-                  className="active-filter-chip"
+                    <span>{chip.label}</span>
+                    <button
+                      type="button"
+                      className="active-filter-chip-remove"
+                      aria-label={`הסרת סינון: ${chip.label}`}
+                      onClick={() => toggleDialogOption(chip.key, chip.value)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+              {activeFilterChips.length + (isPriceFilterActive ? 1 : 0) > 1 && (
+                <button
+                  type="button"
+                  className="mobile-chips-expand-btn"
+                  aria-expanded={mobileChipsExpanded}
+                  aria-label={
+                    mobileChipsExpanded
+                      ? 'כיווץ רשימת הסינונים הפעילים לשורה אחת'
+                      : 'הרחבת כל הסינונים הפעילים'
+                  }
+                  onClick={() => setMobileChipsExpanded((v) => !v)}
                 >
-                  <span>{chip.label}</span>
-                  <button
-                    type="button"
-                    className="active-filter-chip-remove"
-                    aria-label={`הסרת סינון: ${chip.label}`}
-                    onClick={() => toggleDialogOption(chip.key, chip.value)}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
+                  {mobileChipsExpanded ? '▴' : '▾'}
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
 
       {renderDropdownMenu()}
+
+      {mobileSheetOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="mobile-filters-sheet-overlay"
+            onClick={() => setMobileSheetOpen(false)}
+          >
+            <div
+              className="mobile-filters-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="סינון מסגרות"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mobile-sheet-header">
+                <h3>סינון מסגרות</h3>
+                <button
+                  type="button"
+                  className="mobile-sheet-close-btn"
+                  aria-label="סגירת חלונית הסינון"
+                  onClick={() => setMobileSheetOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="mobile-sheet-body">
+                {(['age_group', 'licensing', 'subsidy'] as const).map(
+                  (sectionKey) => {
+                    const meta = FILTER_DIALOG_OPTIONS[sectionKey];
+                    const selected =
+                      sectionKey === 'age_group'
+                        ? filters.ageGroups
+                        : sectionKey === 'licensing'
+                          ? filters.licensing
+                          : filters.subsidy;
+                    return (
+                      <div key={sectionKey} className="mobile-sheet-section">
+                        <div className="mobile-sheet-section-title">
+                          {meta.title}
+                        </div>
+                        <div className="mobile-sheet-chips">
+                          {meta.options.map((opt) => {
+                            const isChecked = selected.includes(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={`mobile-sheet-chip ${isChecked ? 'selected' : ''}`}
+                                aria-pressed={isChecked}
+                                onClick={() =>
+                                  toggleDialogOption(sectionKey, opt.value)
+                                }
+                              >
+                                {isChecked ? '✓ ' : ''}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+                )}
+
+                <div className="mobile-sheet-section">
+                  <div className="mobile-sheet-section-title">
+                    מחיר חודשי (₪)
+                  </div>
+                  <div className="price-inputs-row">
+                    <label className="price-num-field">
+                      <span>מ-₪</span>
+                      <input
+                        type="number"
+                        aria-label="מחיר מינימום בשקלים במובייל"
+                        min={PRICE_SLIDER_MIN}
+                        max={PRICE_SLIDER_MAX}
+                        step={PRICE_SLIDER_STEP}
+                        value={filters.priceMin ?? PRICE_SLIDER_MIN}
+                        onChange={(e) => {
+                          const nextMin = Number(e.target.value);
+                          if (!Number.isFinite(nextMin)) return;
+                          const curMax = filters.priceMax ?? PRICE_SLIDER_MAX;
+                          const clamped = Math.max(
+                            PRICE_SLIDER_MIN,
+                            Math.min(nextMin, curMax)
+                          );
+                          onFiltersChange({
+                            ...filters,
+                            priceMin: clamped <= PRICE_SLIDER_MIN ? null : clamped,
+                          });
+                        }}
+                      />
+                    </label>
+                    <span className="price-dash">—</span>
+                    <label className="price-num-field">
+                      <span>עד-₪</span>
+                      <input
+                        type="number"
+                        aria-label="מחיר מקסימום בשקלים במובייל"
+                        min={PRICE_SLIDER_MIN}
+                        max={PRICE_SLIDER_MAX}
+                        step={PRICE_SLIDER_STEP}
+                        value={filters.priceMax ?? PRICE_SLIDER_MAX}
+                        onChange={(e) => {
+                          const nextMax = Number(e.target.value);
+                          if (!Number.isFinite(nextMax)) return;
+                          const curMin = filters.priceMin ?? PRICE_SLIDER_MIN;
+                          const clamped = Math.min(
+                            PRICE_SLIDER_MAX,
+                            Math.max(nextMax, curMin)
+                          );
+                          onFiltersChange({
+                            ...filters,
+                            priceMax: clamped >= PRICE_SLIDER_MAX ? null : clamped,
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="price-sliders-stack">
+                    <label className="price-slider-row">
+                      <span>מינימום</span>
+                      <input
+                        type="range"
+                        min={PRICE_SLIDER_MIN}
+                        max={PRICE_SLIDER_MAX}
+                        step={PRICE_SLIDER_STEP}
+                        value={filters.priceMin ?? PRICE_SLIDER_MIN}
+                        onChange={(e) => {
+                          const nextMin = Number(e.target.value);
+                          const curMax = filters.priceMax ?? PRICE_SLIDER_MAX;
+                          onFiltersChange({
+                            ...filters,
+                            priceMin:
+                              nextMin <= PRICE_SLIDER_MIN
+                                ? null
+                                : Math.min(nextMin, curMax),
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="price-slider-row">
+                      <span>מקסימום</span>
+                      <input
+                        type="range"
+                        min={PRICE_SLIDER_MIN}
+                        max={PRICE_SLIDER_MAX}
+                        step={PRICE_SLIDER_STEP}
+                        value={filters.priceMax ?? PRICE_SLIDER_MAX}
+                        onChange={(e) => {
+                          const nextMax = Number(e.target.value);
+                          const curMin = filters.priceMin ?? PRICE_SLIDER_MIN;
+                          onFiltersChange({
+                            ...filters,
+                            priceMax:
+                              nextMax >= PRICE_SLIDER_MAX
+                                ? null
+                                : Math.max(nextMax, curMin),
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <label className="mobile-sheet-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(filters.hasPriceOnly)}
+                      onChange={(e) =>
+                        onFiltersChange({
+                          ...filters,
+                          hasPriceOnly: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>הצג רק מסגרות עם דיווח מחיר</span>
+                  </label>
+                </div>
+
+                <div className="mobile-sheet-section">
+                  <div className="mobile-sheet-section-title">
+                    {FILTER_DIALOG_OPTIONS.features.title}
+                  </div>
+                  <div className="mobile-sheet-chips">
+                    {FILTER_DIALOG_OPTIONS.features.options.map((opt) => {
+                      const isChecked = filters.features.includes(opt.value);
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          className={`mobile-sheet-chip ${isChecked ? 'selected' : ''}`}
+                          aria-pressed={isChecked}
+                          onClick={() => toggleDialogOption('features', opt.value)}
+                        >
+                          {isChecked ? '✓ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mobile-sheet-footer">
+                <button
+                  type="button"
+                  className="mobile-sheet-apply-btn"
+                  onClick={() => setMobileSheetOpen(false)}
+                >
+                  {typeof resultsCount === 'number'
+                    ? `הצג ${resultsCount.toLocaleString()} מסגרות`
+                    : 'החל סינון'}
+                </button>
+                <button
+                  type="button"
+                  className="mobile-sheet-reset-btn"
+                  onClick={() => {
+                    onFiltersChange({
+                      searchTerm: '',
+                      ageGroups: [],
+                      licensing: [],
+                      subsidy: [],
+                      features: [],
+                      priceMin: null,
+                      priceMax: null,
+                      hasPriceOnly: false,
+                    });
+                    onClearAddressFilter?.();
+                  }}
+                >
+                  איפוס הכול
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 };

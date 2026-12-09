@@ -868,24 +868,103 @@ bdi {
   background-color: var(--color-green-100);
 }
 
-.map-legend-card {
+.map-legend-control {
   position: absolute;
-  bottom: 10px;
+  bottom: 12px;
   right: 12px;
-  z-index: 500;
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.map-legend-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(5, 56, 86, 0.22);
   background-color: rgba(255, 255, 255, 0.96);
+  color: var(--color-night);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 12px rgba(5, 56, 86, 0.18);
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.map-legend-toggle-btn:hover,
+.map-legend-toggle-btn.active {
+  background-color: var(--color-night);
+  color: var(--color-white);
+  border-color: var(--color-night);
+}
+
+.legend-toggle-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.legend-toggle-dots .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.legend-toggle-dots .dot-green {
+  background-color: #2e8b57;
+}
+
+.legend-toggle-dots .dot-orange {
+  background-color: #e67e22;
+}
+
+.legend-toggle-dots .dot-teal {
+  background-color: #0f766e;
+}
+
+.map-legend-card {
+  position: relative;
+  background-color: rgba(255, 255, 255, 0.98);
   border: 1px solid var(--color-gray-1);
   border-radius: 12px;
   padding: 10px 14px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
-  max-width: calc(100% - 104px);
+  box-shadow: 0 6px 20px rgba(5, 56, 86, 0.2);
+  width: min(340px, calc(100vw - 24px));
+}
+
+.map-legend-card .legend-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .map-legend-card .legend-title {
   font-size: 12px;
   font-weight: 700;
   color: var(--color-night);
-  margin-bottom: 6px;
+  margin-bottom: 0;
+}
+
+.map-legend-card .legend-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--color-gray-3);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.map-legend-card .legend-close-btn:hover {
+  color: var(--color-night);
 }
 
 .map-legend-card .legend-items {
@@ -1522,8 +1601,22 @@ bdi {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 220px;
+  max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  background-color: var(--color-white);
+  padding: 2px;
+}
+
+.picker-more-hint {
+  font-size: 12px;
+  color: var(--color-gray-3);
+  text-align: center;
+  padding: 6px 8px;
+  background-color: #f4f7f8;
+  border-radius: 8px;
 }
 
 .daycare-picker-item {
@@ -2742,11 +2835,16 @@ bdi {
   }
 
   .app-table-scroll {
-    padding-bottom: 72px;
+    padding-bottom: 12px;
   }
 
-  .map-legend-card {
-    bottom: 72px;
+  .app-item-list-container {
+    padding-bottom: 66px;
+  }
+
+  .map-legend-control {
+    bottom: 68px;
+    right: 10px;
   }
 }
 
@@ -2805,6 +2903,18 @@ bdi {
 
   .app-filters-tab {
     padding: 8px 10px;
+    position: relative;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scrollbar-width: none;
+  }
+
+  .app-filters-tab::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filter-dropdown-portal {
+    max-width: calc(100vw - 16px);
   }
 
   .app-item-list-container .area-summary-bar {
@@ -2820,10 +2930,12 @@ bdi {
     font-size: 12.5px;
   }
 
-  /* הסתרת עמודת סבסוד בטבלה הראשית במסכים צרים מאוד (מופיעה בכרטיס הנפתח) */
+  /* שמירת עמודת הרישוי (אייקון 20px) גלויה גם במובייל עם רוחב קומפקטי */
   .app-table thead tr th:nth-child(5),
   .app-table tbody tr.item-row td:nth-child(5) {
-    display: none;
+    width: 34px;
+    padding: 4px 3px;
+    text-align: center;
   }
 
   .profile-modal-card,
@@ -2850,15 +2962,18 @@ bdi {
     padding: 4px 8px;
   }
 
-  .map-legend-card {
-    padding: 7px 10px;
+  .map-legend-control {
     bottom: 68px;
-    right: 8px;
-    left: 8px;
+    right: 10px;
+  }
+
+  .map-legend-card {
+    padding: 8px 10px;
+    width: min(260px, calc(100vw - 92px));
   }
 
   .map-legend-card .legend-badge {
-    font-size: 10px;
+    font-size: 10.5px;
     padding: 2px 7px;
   }
 }
@@ -3027,13 +3142,13 @@ bdi {
 
 @media (max-width: 1023px) {
   .map-layers-control {
-    bottom: 146px;
+    bottom: 68px;
     left: 10px;
   }
 
   .map-layers-fab {
-    width: 62px;
-    height: 62px;
+    width: 58px;
+    height: 58px;
   }
 }
 
@@ -3669,10 +3784,9 @@ bdi {
   position: absolute;
   top: 12px;
   left: 52px;
-  z-index: 500;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  z-index: 560;
+  width: 24px;
+  height: 24px;
 }
 
 .map-attribution-btn {
@@ -3699,14 +3813,22 @@ bdi {
 }
 
 .map-attribution-popover {
-  background-color: rgba(255, 255, 255, 0.96);
+  position: absolute;
+  top: 0;
+  left: calc(100% + 6px);
+  width: max-content;
+  max-width: min(260px, calc(100vw - 92px));
+  background-color: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--color-gray-1);
   border-radius: 8px;
   padding: 5px 10px;
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--color-night);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  text-align: right;
 }
 
 .map-attribution-popover a {
@@ -4503,4 +4625,1010 @@ bdi {
   border-color: #0f766e;
   color: #ffffff;
   font-weight: 700;
+}
+
+
+/* ==========================================================================
+   Mobile Compact Filters Toolbar + Address Row + Bottom Sheet (< 768px)
+   ========================================================================== */
+.mobile-filters-controls {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .desktop-filter-row {
+    display: none !important;
+  }
+
+  .mobile-filters-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .mobile-filters-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .mobile-filter-sheet-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 18px;
+    border: 1.5px solid rgba(5, 56, 86, 0.28);
+    background-color: var(--color-white);
+    color: var(--color-night);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-filter-sheet-btn.active {
+    background-color: var(--color-night);
+    color: var(--color-white);
+    border-color: var(--color-night);
+  }
+
+  .mobile-filter-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background-color: var(--color-green-100);
+    color: var(--color-night);
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .mobile-color-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 18px;
+    border: 1px solid rgba(15, 118, 110, 0.35);
+    background-color: #ecfdf5;
+    color: #065f46;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .mobile-reset-filters-btn {
+    margin-inline-start: auto;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 16px;
+    border: 1px solid rgba(209, 67, 67, 0.35);
+    background-color: #fef2f2;
+    color: #b91c1c;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-address-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 10px;
+    background-color: #eef6fa;
+    border: 1px solid rgba(5, 56, 86, 0.16);
+    width: 100%;
+  }
+
+  .mobile-address-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--color-night);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mobile-radius-btn {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 13px;
+    border: 1px solid rgba(5, 56, 86, 0.25);
+    background-color: var(--color-white);
+    color: var(--color-night);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-address-clear-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background-color: rgba(5, 56, 86, 0.1);
+    color: var(--color-night);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+}
+
+.mobile-filters-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background-color: rgba(5, 24, 40, 0.5);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.mobile-filters-sheet {
+  width: 100%;
+  max-width: 540px;
+  max-height: 84dvh;
+  background-color: var(--color-white);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 28px rgba(5, 24, 40, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mobile-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--color-gray-1);
+  flex-shrink: 0;
+}
+
+.mobile-sheet-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-night);
+}
+
+.mobile-sheet-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--color-gray-1);
+  background-color: #f8fafc;
+  color: var(--color-night);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.mobile-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mobile-sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-sheet-section-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--color-night);
+}
+
+.mobile-sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mobile-sheet-chip {
+  padding: 7px 11px;
+  border-radius: 16px;
+  border: 1px solid var(--color-gray-2);
+  background-color: #f8fafb;
+  color: var(--color-night);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: right;
+}
+
+.mobile-sheet-chip.selected {
+  background-color: var(--color-night);
+  color: var(--color-white);
+  border-color: var(--color-night);
+}
+
+.mobile-sheet-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-night);
+  margin-top: 4px;
+}
+
+.mobile-sheet-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-gray-1);
+  background-color: var(--color-white);
+  flex-shrink: 0;
+}
+
+.mobile-sheet-apply-btn {
+  flex: 1;
+  height: 42px;
+  border-radius: 12px;
+  border: none;
+  background-color: var(--color-night);
+  color: var(--color-white);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mobile-sheet-reset-btn {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-gray-2);
+  background-color: var(--color-white);
+  color: var(--color-night);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+
+/* ==========================================================================
+   3-Way Mobile View (Map / Split / List), Compact Expanded Card & Space Polish
+   ========================================================================== */
+
+/* כרטיס נפתח קומפקטי בטבלה — דסקטופ + מובייל (סלקטורים אמיתיים tr.app-details-box / .inner-fields) */
+.app-table tbody tr.app-details-box td {
+  padding: 0 !important;
+}
+
+.app-table tbody tr.app-details-box .inner-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 14px !important;
+}
+
+.app-table tbody tr.app-details-box .inner-fields .detail-row {
+  margin: 0 !important;
+  padding: 2px 0 !important;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.app-table tbody tr.app-details-box .bookend {
+  padding: 7px 12px !important;
+  gap: 6px !important;
+  flex-wrap: wrap;
+}
+
+.app-table tbody tr.app-details-box .bookend-btn {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 11px !important;
+  font-size: 12px !important;
+  border-radius: 15px !important;
+}
+
+.app-table tbody tr.app-details-box .bookend-btn.share-icon-btn {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  padding: 0 !important;
+}
+
+/* צמצום שורת חציון וייצוא לאקסל בדסקטופ + הסתרתה במובייל */
+.app-item-list-container .area-summary-bar {
+  padding: 4px 12px;
+  min-height: 32px;
+  font-size: 12.5px;
+}
+
+.app-item-list-container .area-summary-bar .export-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+  height: 26px;
+}
+
+.mobile-median-inline {
+  display: none;
+}
+
+/* כותרות פילטרים בולטות בצבע טורקיז כהה (#0f766e) ב-Bottom Sheet במובייל */
+.mobile-sheet-section {
+  background-color: #f8fafb;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  gap: 9px;
+}
+
+.mobile-sheet-section-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f766e;
+  padding-inline-start: 8px;
+  border-inline-start: 3.5px solid #0f766e;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(15, 118, 110, 0.18);
+  letter-spacing: -0.01em;
+}
+
+.mobile-toggle-total-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #97d6be;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.2);
+  margin-inline-end: 2px;
+}
+
+.mobile-sheet-chip {
+  background-color: var(--color-white);
+}
+
+/* תצוגת מובייל וטאבלט צר (< 1024px): מפה / משולב / רשימה */
+@media (max-width: 1023px) {
+  .split-view-grid.mobile-mode-split {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .split-view-grid.mobile-mode-split .map-pane-wrapper {
+    display: block;
+    order: 1;
+    height: 43%;
+    min-height: 195px;
+    flex-shrink: 0;
+    border-bottom: 2px solid var(--color-gray-1);
+  }
+
+  .split-view-grid.mobile-mode-split .app-item-list-container {
+    display: flex;
+    order: 2;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* במצב משולב כפתורי המפה יושבים בתחתית חצי המפה (ולא נדחפים 68px למעלה) */
+  .split-view-grid.mobile-mode-split .map-legend-control {
+    bottom: 8px;
+    right: 8px;
+  }
+
+  .split-view-grid.mobile-mode-split .map-layers-control {
+    bottom: 8px;
+    left: 8px;
+  }
+
+  .split-view-grid.mobile-mode-split .map-layers-fab {
+    width: 48px;
+    height: 48px;
+  }
+
+  .split-view-grid.mobile-mode-split .map-quick-jump-bar {
+    top: 6px;
+    right: 6px;
+  }
+
+  .split-view-grid.mobile-mode-split .map-jump-chip {
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+
+  .mobile-floating-view-toggle {
+    padding: 4px;
+    gap: 3px;
+  }
+
+  .mobile-toggle-pill {
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+}
+
+/* כיווץ עדין של החלק העליון והמודאלים במובייל (< 768px) לשחרור ~40px למפה ולרשימה */
+@media (max-width: 767px) {
+  .app-header {
+    height: 50px;
+    padding: 4px 10px;
+  }
+
+  .main-workspace {
+    height: calc(100dvh - 50px);
+  }
+
+  .app-search-bar {
+    height: 44px;
+    padding: 0 8px;
+  }
+
+  .app-search-bar .input-container input {
+    height: 32px;
+    font-size: 13.5px;
+  }
+
+  .app-filters-tab {
+    padding: 6px 8px;
+  }
+
+  .app-item-list-container .area-summary-bar {
+    display: none;
+  }
+
+  .mobile-median-inline {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    color: #0f766e;
+    margin-top: 1px;
+  }
+
+  .app-table tbody tr.app-details-box .inner-fields {
+    padding: 8px 10px !important;
+    gap: 4px 10px !important;
+  }
+
+  .app-table tbody tr.app-details-box .bookend {
+    padding: 6px 8px !important;
+    gap: 5px !important;
+  }
+
+  .app-table tbody tr.app-details-box .bookend-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+  }
+
+  .profile-modal-card,
+  .wizard-modal-card {
+    padding: 12px 12px;
+  }
+}
+
+
+/* תגיות סינון פעילות במובייל: שורה אחת גלולה רוחבית + כפתור הרחבה/כיווץ ▾ כדי לא לגרוע מקום מהמפה והרשימה */
+.active-filter-chips-wrapper {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.mobile-chips-expand-btn {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .active-filter-chips-wrapper {
+    margin-top: 4px;
+    align-items: center;
+  }
+
+  .active-filter-chips-wrapper .active-filter-chips-row {
+    margin-top: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+  }
+
+  .active-filter-chips-wrapper .active-filter-chips-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .active-filter-chips-wrapper .active-filter-chips-row.mobile-expanded {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    max-height: 92px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .active-filter-chips-wrapper .active-filter-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 11.5px;
+    padding: 2px 8px;
+  }
+
+  .mobile-chips-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid rgba(5, 56, 86, 0.24);
+    background-color: var(--color-white);
+    color: var(--color-night);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
+
+
+/* ==========================================================================
+   Final UI Polish: Compact Table Header, Drawer Fit, Scroll Cues & Chips Row
+   ========================================================================== */
+
+/* צמצום שורת כותרת הטבלה + שנה מוקטנת באותה שורה של "מחיר" */
+.app-table thead tr th {
+  padding: 4px 8px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+
+.app-table thead tr th .total-tag {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.header-price-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.header-year-sub {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--color-gray-3);
+}
+
+/* הגדלת תפריט ההמבורגר בלפטופ כדי שכל הפריטים ייכנסו בלי גלילה */
+@media (min-width: 768px) {
+  .app-menu-drawer {
+    max-height: 98dvh;
+    padding: 14px 18px 16px;
+    gap: 8px;
+  }
+
+  .app-menu-drawer .drawer-header-bar {
+    padding-bottom: 8px;
+  }
+
+  .app-menu-drawer .drawer-links-group {
+    gap: 4px;
+  }
+
+  .app-menu-drawer .menu-link {
+    padding: 8px 12px;
+    min-height: 36px;
+    font-size: 13.5px;
+  }
+
+  .app-menu-drawer .drawer-section-label {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+}
+
+/* שורת chips אחידה (שורה אחת + כפתור ▾ להרחבה) גם בלפטופ וגם במובייל */
+.active-filter-chips-wrapper {
+  margin-top: 4px;
+  align-items: center;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row {
+  margin-top: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row::-webkit-scrollbar {
+  display: none;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row.mobile-expanded {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  max-height: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.active-filter-chips-wrapper .active-filter-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mobile-chips-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(5, 56, 86, 0.24);
+  background-color: var(--color-white);
+  color: var(--color-night);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* אינדיקציית גלילה ברורה בתוך חלונית הפילטרים במובייל (ללא scrollbar-width כדי לא לחסום ::-webkit-scrollbar ב-Chrome) */
+.mobile-sheet-body {
+  scrollbar-width: auto;
+  overflow-y: scroll !important;
+  scrollbar-gutter: stable;
+  background:
+    linear-gradient(#ffffff 30%, rgba(255, 255, 255, 0)) center top,
+    linear-gradient(rgba(255, 255, 255, 0), #ffffff 70%) center bottom,
+    radial-gradient(farthest-side at 50% 0, rgba(5, 56, 86, 0.16), rgba(0, 0, 0, 0)) center top,
+    radial-gradient(farthest-side at 50% 100%, rgba(5, 56, 86, 0.22), rgba(0, 0, 0, 0)) center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 24px, 100% 24px, 100% 10px, 100% 12px;
+  background-attachment: local, local, scroll, scroll;
+}
+
+.mobile-sheet-body::-webkit-scrollbar {
+  -webkit-appearance: none;
+  width: 7px !important;
+  display: block !important;
+}
+
+.mobile-sheet-body::-webkit-scrollbar-track {
+  background: rgba(5, 56, 86, 0.1);
+  border-radius: 4px;
+}
+
+.mobile-sheet-body::-webkit-scrollbar-thumb {
+  background: rgba(5, 56, 86, 0.55);
+  border-radius: 4px;
+}
+
+.mobile-sheet-footer {
+  box-shadow: 0 -4px 12px rgba(5, 56, 86, 0.08);
+}
+
+/* הקטנת עמודה ראשונה וגובה שורות הגנים במובייל לניצול מרחב מיטבי */
+@media (max-width: 767px) {
+  .app-table thead tr th {
+    padding: 4px 4px !important;
+    font-size: 11.5px !important;
+  }
+
+  .app-table thead tr th:first-child,
+  .app-table tbody tr.item-row td:first-child {
+    width: 24px;
+    padding: 4px 2px !important;
+    text-align: center;
+  }
+
+  .app-table thead tr th:first-child .total-tag {
+    display: none;
+  }
+
+  .app-table tbody tr.item-row td {
+    padding: 5px 5px !important;
+    font-size: 12px;
+  }
+
+  .header-year-sub {
+    font-size: 9.5px;
+  }
+}
+
+
+/* ==========================================================================
+   Alignment, Ultra-Compact Expanded Card & Clear Horizontal/Vertical Scroll Cues
+   ========================================================================== */
+
+/* יישור מדויק של כותרות הטבלה מעל העמודות שלהן (גיל, מחיר, רישוי ממורכזים) */
+.app-table thead tr th:nth-child(2),
+.app-table tbody tr.item-row td:nth-child(2) {
+  text-align: right;
+}
+
+.app-table thead tr th:nth-child(3),
+.app-table tbody tr.item-row td:nth-child(3),
+.app-table thead tr th:nth-child(4),
+.app-table tbody tr.item-row td:nth-child(4),
+.app-table thead tr th:nth-child(5),
+.app-table tbody tr.item-row td:nth-child(5) {
+  text-align: center;
+}
+
+.app-table thead tr th:nth-child(4) .header-price-line {
+  justify-content: center;
+}
+
+/* כרטיס נפתח הדוק באמת — ביטול flex-direction: column ו-min-height: 28px הישנים */
+.app-table tbody tr.app-details-box .inner-fields {
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  padding: 5px 12px !important;
+  gap: 3px 14px !important;
+}
+
+.app-table tbody tr.app-details-box .inner-fields .detail-row {
+  min-height: 20px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin: 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.3 !important;
+}
+
+.app-table tbody tr.app-details-box .bookend {
+  padding: 5px 10px !important;
+  gap: 5px !important;
+  border-radius: 0 0 12px 12px !important;
+}
+
+.app-table tbody tr.app-details-box .bookend .bookend-btn {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+
+.app-table tbody tr.app-details-box .bookend .bookend-btn.share-icon-btn {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+}
+
+/* אינדיקציית גלילה רוחבית קבועה ותמידית בשורת ה-chips הפעילים (טלפון + לפטופ) */
+.active-filter-chips-wrapper .active-filter-chips-row {
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+  padding-bottom: 6px !important;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row::-webkit-scrollbar {
+  -webkit-appearance: none !important;
+  display: block !important;
+  height: 6px !important;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row::-webkit-scrollbar-track {
+  background: rgba(5, 56, 86, 0.1);
+  border-radius: 4px;
+}
+
+.active-filter-chips-wrapper .active-filter-chips-row::-webkit-scrollbar-thumb {
+  background: rgba(5, 56, 86, 0.5);
+  border-radius: 4px;
+}
+
+/* צמצום שורת הכתובת והסרגל התחתון (מפה / משולב / רשימה) במובייל */
+@media (max-width: 1023px) {
+  .app-item-list-container {
+    padding-bottom: 42px;
+  }
+
+  .map-legend-control {
+    bottom: 48px;
+  }
+
+  .mobile-floating-view-toggle {
+    bottom: 6px;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 22px;
+    align-items: center;
+  }
+
+  .mobile-toggle-pill {
+    padding: 4px 10px;
+    font-size: 12px;
+    line-height: 1.2;
+    border-radius: 18px;
+  }
+
+  .mobile-toggle-total-badge {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11.5px;
+    border-radius: 11px;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-search-bar {
+    height: 40px;
+    padding: 0 8px;
+  }
+
+  .app-search-bar .input-container input {
+    height: 30px;
+    font-size: 13px;
+  }
+
+  .app-filters-tab {
+    padding: 4px 8px;
+  }
+
+  .mobile-filters-controls {
+    gap: 4px;
+  }
+
+  .mobile-address-row {
+    padding: 2px 7px;
+    gap: 5px;
+    border-radius: 8px;
+  }
+
+  .mobile-address-label {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .mobile-radius-btn {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11.5px;
+    border-radius: 11px;
+  }
+
+  .mobile-address-clear-btn {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+
+  .map-legend-control {
+    bottom: 48px;
+  }
+
+  /* הסרת תגית הכתובת מהמפה במובייל (כבר מוצגת בשורת הכתובת והרדיוס מעל המפה) */
+  .map-address-focus-chip {
+    display: none;
+  }
+
+  .map-quick-jump-bar {
+    max-width: calc(100% - 92px);
+  }
+
+  /* צמצום תפריט ההמבורגר במובייל כך שכל הפריטים ייכנסו בלי גלילה */
+  .app-menu-drawer {
+    max-height: 100dvh;
+    padding: 10px 14px 12px;
+    gap: 6px;
+  }
+
+  .app-menu-drawer .drawer-header-bar {
+    padding-bottom: 6px;
+  }
+
+  .app-menu-drawer .drawer-links-group {
+    gap: 4px;
+  }
+
+  .app-menu-drawer .menu-link,
+  .app-menu-drawer button.menu-link,
+  .app-menu-drawer a.menu-link {
+    min-height: 34px;
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .app-menu-drawer .menu-link.info-item,
+  .app-menu-drawer .menu-link.guide-item,
+  .app-menu-drawer .menu-link.terms-item,
+  .app-menu-drawer .menu-link.api-mcp-item,
+  .app-menu-drawer a.menu-link.external {
+    padding-right: 36px;
+    background-size: 18px;
+  }
+
+  .app-menu-drawer .menu-link strong {
+    font-size: 13px;
+  }
+
+  .app-menu-drawer .menu-link small {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .app-menu-drawer .drawer-section-label {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+
+  .app-menu-drawer .menu-link.share-pill-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+}
+
+/* מניעת חפיפה בין כפתור ה-i (left: 52px..76px) לבין סרגל הקפיצה והכתובת במפה גם בדסקטופ */
+.map-quick-jump-bar {
+  max-width: calc(100% - 98px);
+}
+
+/* פס גלילה אנכי קבוע וגלוי תמיד ברשימת הגנים (במיוחד בטלפון) */
+.app-table-scroll {
+  scrollbar-width: auto !important;
+  overflow-y: scroll !important;
+}
+
+.app-table-scroll::-webkit-scrollbar {
+  -webkit-appearance: none !important;
+  display: block !important;
+  width: 6px !important;
+}
+
+.app-table-scroll::-webkit-scrollbar-track {
+  background: rgba(5, 56, 86, 0.08);
+  border-radius: 4px;
+}
+
+.app-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(5, 56, 86, 0.45);
+  border-radius: 4px;
 }

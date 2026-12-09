@@ -102,8 +102,8 @@ const DearChildWorkspace: React.FC = () => {
   const [viewportBounds, setViewportBounds] =
     useState<MapViewportBounds | null>(null);
 
-  // תצוגת מובייל וטאבלט צר: מעבר בין מפה לטבלה
-  const [mobilePane, setMobilePane] = useState<'list' | 'map'>('list');
+  // תצוגת מובייל וטאבלט צר: ברירת מחדל משולבת (מפה למעלה + רשימה למטה), עם מעבר למפה מלאה או רשימה מלאה
+  const [mobilePane, setMobilePane] = useState<'split' | 'list' | 'map'>('split');
 
   // מודאלים
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
@@ -280,7 +280,7 @@ const DearChildWorkspace: React.FC = () => {
         bounds: boundsFromRadius(lat, lon, addressRadiusMeters),
         maxZoom: 17,
       });
-      setMobilePane('map');
+      setMobilePane((prev) => (prev === 'list' ? 'split' : prev));
     }
   };
 
@@ -303,7 +303,7 @@ const DearChildWorkspace: React.FC = () => {
         ),
         maxZoom: 17,
       });
-      setMobilePane('map');
+      setMobilePane((prev) => (prev === 'list' ? 'split' : prev));
     }
   };
 
@@ -355,6 +355,7 @@ const DearChildWorkspace: React.FC = () => {
         onOpenParentGuideModal={() => setParentGuideOpen(true)}
         onOpenTermsModal={() => setTermsOpen(true)}
         onOpenApiMcpModal={() => setApiMcpOpen(true)}
+        onExportExcel={handleExportExcel}
       />
 
       <main className="main-workspace">
@@ -376,6 +377,7 @@ const DearChildWorkspace: React.FC = () => {
           }
           onAddressRadiusChange={handleAddressRadiusChange}
           onClearAddressFilter={() => setAddressPin(null)}
+          resultsCount={tableItems.length}
         />
 
         <div className={`split-view-grid mobile-mode-${mobilePane}`}>
@@ -411,7 +413,7 @@ const DearChildWorkspace: React.FC = () => {
             addressRadiusMeters={addressRadiusMeters}
             onViewportBoundsChange={setViewportBounds}
             onClearAddressPin={() => setAddressPin(null)}
-            onSelectDaycare={(daycare) => setSelectedId(daycare.id)}
+            onSelectDaycare={(daycare) => setSelectedId(daycare ? daycare.id : null)}
             onOpenFullProfile={handleOpenFullProfile}
             onReportPriceForDaycare={(daycare) =>
               setReportModalState({
@@ -423,21 +425,18 @@ const DearChildWorkspace: React.FC = () => {
           />
         </div>
 
-        {/* כפתור צף למובייל וטאבלט צר למעבר בין מפה לרשימה */}
+        {/* כפתור צף למובייל וטאבלט צר למעבר בין מפה, תצוגה משולבת ורשימה + מונה משותף */}
         <div
           className="mobile-floating-view-toggle"
           role="group"
-          aria-label="מעבר בין תצוגת מפה לתצוגת טבלה"
+          aria-label="מעבר בין תצוגת מפה, משולב ורשימה"
         >
-          <button
-            type="button"
-            className={`mobile-toggle-pill ${
-              mobilePane === 'list' ? 'active' : ''
-            }`}
-            onClick={() => setMobilePane('list')}
+          <span
+            className="mobile-toggle-total-badge"
+            title="מספר המסגרות המוצגות כעת"
           >
-            📋 רשימה וטבלה ({tableItems.length})
-          </button>
+            {tableItems.length.toLocaleString()}
+          </span>
           <button
             type="button"
             className={`mobile-toggle-pill ${
@@ -445,7 +444,25 @@ const DearChildWorkspace: React.FC = () => {
             }`}
             onClick={() => setMobilePane('map')}
           >
-            🗺️ מפת מחירים
+            🗺️ מפה
+          </button>
+          <button
+            type="button"
+            className={`mobile-toggle-pill ${
+              mobilePane === 'split' ? 'active' : ''
+            }`}
+            onClick={() => setMobilePane('split')}
+          >
+            ◫ משולב
+          </button>
+          <button
+            type="button"
+            className={`mobile-toggle-pill ${
+              mobilePane === 'list' ? 'active' : ''
+            }`}
+            onClick={() => setMobilePane('list')}
+          >
+            📋 רשימה
           </button>
         </div>
       </main>

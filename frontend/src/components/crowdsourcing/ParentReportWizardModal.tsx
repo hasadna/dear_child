@@ -249,20 +249,32 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
     prevOpenRef.current = open;
   }, [open, initialDaycare, initialWithdrawMode, activeSchoolYear]);
 
+  const filteredDaycares = useMemo(() => {
+    if (!open) return [];
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .replace(/[,\-./"'״׳]+/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return allDaycares;
+    return allDaycares.filter((d) => {
+      const haystack = `${d.name} ${d.address} ${d.city_name_he} ${d.ministry_edu_symbol || ''} ${d.labor_Cross_symbol || ''}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }, [open, allDaycares, searchQuery]);
+
+  // הגבלת הרינדור ל-50 מסגרות בו-זמנית (אחיד עם ברירת המחדל של הטבלה וה-Infinite Scroll)
+  const MAX_PICKER_ITEMS = 50;
+  const visibleDaycares = useMemo(
+    () => filteredDaycares.slice(0, MAX_PICKER_ITEMS),
+    [filteredDaycares]
+  );
+
   if (!open) return null;
 
   const selectedDaycare =
     allDaycares.find((d) => d.id === selectedDaycareId) || initialDaycare;
-
-  const filteredDaycares = allDaycares.filter((d) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      d.name.toLowerCase().includes(q) ||
-      d.address.toLowerCase().includes(q) ||
-      d.city_name_he.toLowerCase().includes(q)
-    );
-  });
 
   const updateItem = (idx: number, patch: Partial<DraftReportItem>) => {
     setItems((prev) =>
@@ -639,7 +651,7 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
                   <div className="daycare-picker-list">
-                    {filteredDaycares.map((d) => (
+                    {visibleDaycares.map((d) => (
                       <div
                         key={d.id}
                         role="button"
@@ -809,7 +821,7 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
                 />
 
                 <div className="daycare-picker-list">
-                  {filteredDaycares.map((d) => (
+                  {visibleDaycares.map((d) => (
                     <div
                       key={d.id}
                       role="button"
@@ -831,6 +843,13 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
                       </div>
                     </div>
                   ))}
+                  {filteredDaycares.length > MAX_PICKER_ITEMS && (
+                    <div className="picker-more-hint">
+                      מוצגות {MAX_PICKER_ITEMS} מסגרות מתוך{' '}
+                      {filteredDaycares.length.toLocaleString()} — הקלידו שם גן,
+                      רחוב או יישוב לצמצום.
+                    </div>
+                  )}
                 </div>
 
                 <div className="mvp1-scope-notice">

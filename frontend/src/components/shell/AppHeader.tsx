@@ -9,6 +9,7 @@ interface AppHeaderProps {
   onOpenParentGuideModal: () => void;
   onOpenTermsModal: () => void;
   onOpenApiMcpModal: () => void;
+  onExportExcel?: () => void;
 }
 
 /**
@@ -23,6 +24,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenParentGuideModal,
   onOpenTermsModal,
   onOpenApiMcpModal,
+  onExportExcel,
 }) => {
   const [menuActive, setMenuActive] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -44,11 +46,30 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       }
     }
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 2500);
     } catch {
-      // Ignore clipboard error
+      // Fallback להעתקה ב-http מקומי או בתוך iframe (כגון device-preview.html)
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 2500);
+      } catch {
+        // Ignore fallback failure
+      }
     }
   };
 
@@ -197,6 +218,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <strong>API ו-MCP</strong>
             </span>
           </button>
+
+          {onExportExcel && (
+            <button
+              type="button"
+              className="menu-link export-menu-item"
+              onClick={() => {
+                setMenuActive(false);
+                onExportExcel();
+              }}
+            >
+              <span>
+                <strong>📥 ייצוא תוצאות לאקסל</strong>
+              </span>
+            </button>
+          )}
 
           <a
             className="menu-link external"

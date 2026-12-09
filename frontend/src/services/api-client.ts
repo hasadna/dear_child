@@ -451,6 +451,19 @@ function formatAgeGroupsLabel(ageGroups: string[]): string {
  * מתאם בטוח (Adapter) מה-DTO של שרת ה-Backend (GET /api/v1/daycares) למבנה ה-Frontend
  * מונע שדות undefined וקריסות רינדור ב-DaycareProfileModal וב-ParentReportWizardModal.
  */
+/**
+ * מתרגם שמות קוד מספריים רשמיים ממאגר משרד החינוך (כגון "200-13" או "21-002")
+ * לשם קריא וברור להורה ללא המצאת נתונים: "גן ילדים (קוד 200-13)".
+ */
+export function formatDaycareDisplayName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) return 'מסגרת חינוך';
+  if (/^\d{1,4}-\d{1,4}$/.test(trimmed)) {
+    return `גן ילדים (קוד ${trimmed})`;
+  }
+  return trimmed;
+}
+
 function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDto {
   // אם הרשומה כבר בפורמט ה-Frontend המלא — רק מוודאים שכל המערכים קיימים
   if (typeof raw.id === 'string' && typeof raw.name === 'string' && Array.isArray(raw.target_age_groups)) {
@@ -545,7 +558,9 @@ function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDt
 
   return {
     id: String(raw.daycare_id || raw.id || ''),
-    name: String(raw.display_name || raw.name || 'מסגרת ללא שם'),
+    name: formatDaycareDisplayName(
+      String(raw.display_name || raw.name || 'מסגרת ללא שם')
+    ),
     city_code: Number(raw.city_code || 5000),
     city_name_he: String(raw.city_name_he || ''),
     address: String(raw.full_address_public || raw.address || ''),
@@ -907,7 +922,7 @@ export function normalizeBackendMapPin(raw: Record<string, unknown>): DaycareDet
 
   return {
     id: String(raw.id || ''),
-    name: String(raw.name || 'מסגרת חינוך'),
+    name: formatDaycareDisplayName(String(raw.name || 'מסגרת חינוך')),
     city_code: Number(raw.city_code || 5000),
     city_name_he: cityNameHe,
     address,
