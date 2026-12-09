@@ -486,7 +486,7 @@ export async function upsertMergedDaycaresToDb(
       !isTelAvivFallbackCoord(d.cityCode, d.lat, d.lng);
     const incomingIsApprox = Boolean(d.isLocationApproximated) || !incomingHasValidCoords;
 
-    // חיפוש רשומה קיימת לפי סמלים רשמיים (כולל welfare_symbol) או מזהה חיצוני כדי לא ליצור כפילות ולא לאבד UUID קיים שיש עליו דיווחים
+    // חיפוש כל הרשומות הקיימות התואמות לכל אחד מהמזהים (אם מקורות שונים יצרו בעבר 2 שורות נפרדות, נאחד אותן כאן ללא התנגשות UNIQUE)
     const existingRes = await client.query<{ daycare_id: string }>(
       `
       SELECT daycare_id
@@ -497,8 +497,11 @@ export async function upsertMergedDaycaresToDb(
          OR (obudget_facility_id IS NOT NULL AND obudget_facility_id = $4)
          OR (municipal_gis_id IS NOT NULL AND municipal_gis_id = $5)
          OR (welfare_symbol IS NOT NULL AND welfare_symbol = $6)
-      ORDER BY is_active_in_registry DESC
-      LIMIT 1
+      ORDER BY
+        is_active_in_registry DESC,
+        (mol_symbol IS NOT NULL) DESC,
+        (external_facility_id IS NOT NULL) DESC,
+        daycare_id ASC
       `,
       [
         d.moeSymbol || null,
@@ -514,6 +517,39 @@ export async function upsertMergedDaycaresToDb(
 
     if (existingRes.rows.length > 0) {
       daycareId = existingRes.rows[0].daycare_id;
+
+      // אם נמצאו יותר משורה אחת ב-DB שמתאחדות כעת לאותה מסגרת — מעבירים דיווחים/קישורים ומכבים רך את השורות העודפות לפני ה-UPDATE
+      if (existingRes.rows.length > 1) {
+        const extraIds = existingRes.rows.slice(1).map((r) => r.daycare_id);
+        await client.query(
+          `UPDATE app_private.survey_submissions SET daycare_id = $1 WHERE daycare_id = ANY($2::UUID[])`,
+          [daycareId, extraIds]
+        );
+        await client.query(
+          `UPDATE app_private.correction_requests SET daycare_id = $1 WHERE daycare_id = ANY($2::UUID[])`,
+          [daycareId, extraIds]
+        );
+        await client.query(
+          `UPDATE public.daycare_external_sources SET daycare_id = $1 WHERE daycare_id = ANY($2::UUID[])`,
+          [daycareId, extraIds]
+        );
+        await client.query(
+          `
+          UPDATE public.daycares
+          SET
+            is_active_in_registry = FALSE,
+            external_facility_id = NULL,
+            obudget_facility_id = NULL,
+            moe_symbol = NULL,
+            mol_symbol = NULL,
+            welfare_symbol = NULL,
+            municipal_gis_id = NULL,
+            updated_at = CURRENT_DATE
+          WHERE daycare_id = ANY($1::UUID[])
+          `,
+          [extraIds]
+        );
+      }
       const incomingHasMeonot = d.externalSources.some(
         (s) => s.sourceSystem === 'moe_getmeonot'
       );

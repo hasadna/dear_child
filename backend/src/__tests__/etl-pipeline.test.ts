@@ -9,6 +9,7 @@ import {
 import { processEtlBatchInMemory } from '../etl/run-sync.js';
 import {
   checkDropSafetyThreshold,
+  upsertMergedDaycaresToDb,
   validateEtlIntegrity,
 } from '../etl/entity-resolution-engine.js';
 import { parsePgAgeGroupsArray } from '../db/daycare-repository.js';
@@ -409,5 +410,74 @@ moh-123,"הירדן 5, טבריה",טבריה,govmap,,32.79,35.53,"[]",health`;
     const audit = validateEtlIntegrity(mergedDaycares);
     expect(audit.ok).toBe(true);
     expect(audit.violations).toEqual([]);
+  });
+
+  it('merges split DB rows cleanly in upsertMergedDaycaresToDb without hitting partial UNIQUE symbol collisions', async () => {
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const fakeClient = {
+      async query(sql: string, params?: unknown[]) {
+        queries.push({ sql, params });
+        if (sql.includes('SELECT daycare_id')) {
+          // Simulate two separate rows in DB (e.g. moe_symbol on Row A, welfare_symbol on Row B)
+          return {
+            rows: [
+              { daycare_id: '11111111-1111-1111-1111-111111111111' },
+              { daycare_id: '22222222-2222-2222-2222-222222222222' },
+            ],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+
+    const res = await upsertMergedDaycaresToDb(fakeClient as never, [
+      {
+        moeSymbol: '64303',
+        welfareSymbol: '220801',
+        displayName: 'מעון מאוחד',
+        normalizedName: 'מאוחד',
+        ageGroupsSupported: ['0_1', '1_2', '2_3'],
+        primaryTrack: 'rehab_or_welfare',
+        licensingRegime: 'daycare_law_0_3',
+        cityCode: 5000,
+        cityNameHe: 'תל אביב - יפו',
+        fullAddressPublic: 'דיזנגוף 10, תל אביב - יפו',
+        lat: 32.08,
+        lng: 34.77,
+        licenseStatus: 'active_license',
+        isSubsidizedSymbol: true,
+        hasActiveStopOrder: false,
+        hasOfficialSanction: false,
+        primaryOfficialSource: 'welfare',
+        provenance: {
+          sourceSystem: 'welfare',
+          externalRecordId: '220801',
+          sourceLicense: 'data.gov.il',
+        },
+        externalSources: [
+          {
+            sourceSystem: 'welfare',
+            externalRecordId: '220801',
+            sourceLicense: 'data.gov.il',
+          },
+        ],
+      },
+    ]);
+
+    expect(res.upsertedDaycares).toBe(1);
+    // Must re-point child records & clear unique symbols on extra row BEFORE updating keeper
+    const clearExtraIdx = queries.findIndex(
+      (q) =>
+        q.sql.includes('is_active_in_registry = FALSE') &&
+        q.sql.includes('welfare_symbol = NULL')
+    );
+    const updateKeeperIdx = queries.findIndex((q) =>
+      q.sql.includes('WHERE daycare_id = $1')
+    );
+    expect(clearExtraIdx).toBeGreaterThan(-1);
+    expect(updateKeeperIdx).toBeGreaterThan(clearExtraIdx);
+    expect(
+      queries.some((q) => q.sql.includes('UPDATE app_private.survey_submissions'))
+    ).toBe(true);
   });
 });
