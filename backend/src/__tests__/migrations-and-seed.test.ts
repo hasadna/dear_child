@@ -8,9 +8,9 @@ import {
 } from '../db/seed-dictionaries.js';
 
 describe('Dear Child Database Schema & Migrations (Part 4.2)', () => {
-  it('loads all 7 SQL migrations in lexical order with valid SHA-256 checksums', () => {
+  it('loads all 8 SQL migrations in lexical order with valid SHA-256 checksums', () => {
     const migrations = loadMigrationFiles();
-    expect(migrations).toHaveLength(7);
+    expect(migrations).toHaveLength(8);
     expect(migrations.map((m) => m.version)).toEqual([
       '001_extensions_roles_and_enums',
       '002_geodictionaries_and_regulated_benchmarks',
@@ -19,6 +19,7 @@ describe('Dear Child Database Schema & Migrations (Part 4.2)', () => {
       '005_public_views_and_benchmark_functions',
       '006_expand_price_range_and_withdraw_age_group',
       '007_geocode_cache_and_etl_runs',
+      '008_dedup_and_data_integrity',
     ]);
 
     const forbiddenBrandA = ['taf', 'map'].join('');
@@ -34,6 +35,13 @@ describe('Dear Child Database Schema & Migrations (Part 4.2)', () => {
     const migration006 = migrations[5].sql;
     expect(migration006).toContain('BETWEEN 0 AND 50000');
     expect(migration006).toContain('p_age_group');
+
+    const migration008 = migrations[7].sql;
+    expect(migration008).toContain('uq_daycares_active_moe_symbol');
+    expect(migration008).toContain('uq_daycares_active_mol_symbol');
+    expect(migration008).toContain('uq_daycares_active_welfare_symbol');
+    expect(migration008).toContain('municipal_tzaharon');
+    expect(migration008).toContain('real_city_centers');
   });
 
   it('enforces all D-34 and D-38 security, privacy, and aggregation guardrails in DDL', () => {
