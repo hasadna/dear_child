@@ -132,6 +132,118 @@ describe('API Client & Backend-to-Frontend DTO Adapter', () => {
     expect(detail?.age_group_label_he).toBe('גילאי 3–6');
   });
 
+  it('filters multi-age 0_3, private vs municipal_tzaharon vs subsidized tracks, and all feature flags accurately', () => {
+    const private03 = normalizeBackendMapPin({
+      id: 'd-priv-03',
+      name: 'גן פרטי רב-גילי',
+      city_code: 5000,
+      city_name_he: 'תל אביב - יפו',
+      address: 'דיזנגוף 10',
+      age_groups: ['0_1', '1_2', '2_3'],
+      lat: 32.08,
+      lng: 34.77,
+      track: 'private_full_day',
+      license_status: 'active_license',
+      subsidized: false,
+      includes_nutrition: true,
+      includes_friday: true,
+      shelter_status: 'yes',
+      cameras_0_3_status: 'yes',
+      has_phone: true,
+      price_nis: 5200,
+      reports_count: 2,
+    });
+    const municipal36 = normalizeBackendMapPin({
+      id: 'd-muni-36',
+      name: 'גן עירייה אדמונית',
+      city_code: 6400,
+      city_name_he: 'הרצליה',
+      address: 'הרצליה',
+      age_groups: ['3_6'],
+      lat: 32.16,
+      lng: 34.83,
+      track: 'municipal_tzaharon',
+      license_status: 'active_license',
+      subsidized: false,
+      sanction: false,
+    });
+    const private36 = normalizeBackendMapPin({
+      id: 'd-priv-36',
+      name: 'גן פרטי 3-6',
+      city_code: 6400,
+      city_name_he: 'הרצליה',
+      address: 'הרצליה 5',
+      age_groups: ['3_6'],
+      lat: 32.16,
+      lng: 34.83,
+      track: 'private_full_day',
+      license_status: 'active_license',
+      subsidized: false,
+      sanction: true,
+    });
+    const subsidized03 = normalizeBackendMapPin({
+      id: 'd-sub-03',
+      name: 'מעון סמל',
+      city_code: 5000,
+      city_name_he: 'תל אביב - יפו',
+      address: 'ארלוזורוב 5',
+      age_groups: ['0_1', '1_2', '2_3'],
+      lat: 32.08,
+      lng: 34.78,
+      track: 'symbol_regulated',
+      license_status: 'symbol_recognized',
+      subsidized: true,
+    });
+
+    const all = [private03, municipal36, private36, subsidized03];
+    const base = {
+      searchTerm: '',
+      ageGroups: [] as string[],
+      licensing: [] as string[],
+      subsidy: [] as string[],
+      features: [] as string[],
+      priceMin: null,
+      priceMax: null,
+      hasPriceOnly: false,
+    };
+
+    // 1. Multi-age 0_3 matches daycares with ['0_1', '1_2', '2_3']!
+    const multiAge = filterDaycaresClientSide(all, { ...base, ageGroups: ['0_3'] });
+    expect(multiAge.map((d) => d.id)).toEqual(['d-priv-03', 'd-sub-03']);
+
+    // 2. Private free-market ('no') excludes municipal public kindergartens!
+    const privOnly = filterDaycaresClientSide(all, { ...base, subsidy: ['no'] });
+    expect(privOnly.map((d) => d.id)).toEqual(['d-priv-03', 'd-priv-36']);
+
+    // 3. Municipal kindergarten / tzaharon ('tzaharon') excludes private 3-6 kindergartens!
+    const muniOnly = filterDaycaresClientSide(all, { ...base, subsidy: ['tzaharon'] });
+    expect(muniOnly.map((d) => d.id)).toEqual(['d-muni-36']);
+
+    // 4. Subsidized 0-3 ('yes')
+    const subOnly = filterDaycaresClientSide(all, { ...base, subsidy: ['yes'] });
+    expect(subOnly.map((d) => d.id)).toEqual(['d-sub-03']);
+
+    // 5. All feature flags work end-to-end
+    const allFeatures = filterDaycaresClientSide(all, {
+      ...base,
+      features: [
+        'includes_nutrition',
+        'no_sanctions',
+        'includes_friday',
+        'has_shelter',
+        'has_cameras',
+        'has_phone',
+      ],
+    });
+    expect(allFeatures.map((d) => d.id)).toEqual(['d-priv-03']);
+
+    const noSanctions = filterDaycaresClientSide(all, {
+      ...base,
+      features: ['no_sanctions'],
+    });
+    expect(noSanctions.map((d) => d.id)).not.toContain('d-priv-36');
+  });
+
   it('maps raw Backend DaycareDetailDto (GET /api/v1/daycares/:id) into full 5-block DTO', async () => {
     const mockDetail = {
       daycare: {

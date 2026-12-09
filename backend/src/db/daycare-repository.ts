@@ -1092,9 +1092,17 @@ export class InMemoryDaycareRepository implements DaycareRepository {
       );
     }
     if (query.age_group) {
-      candidates = candidates.filter((d) =>
-        d.age_groups_supported.includes(query.age_group!)
-      );
+      candidates = candidates.filter((d) => {
+        if (d.age_groups_supported.includes(query.age_group!)) return true;
+        if (query.age_group === '0_3') {
+          return (
+            d.age_groups_supported.includes('0_1') &&
+            d.age_groups_supported.includes('1_2') &&
+            d.age_groups_supported.includes('2_3')
+          );
+        }
+        return false;
+      });
     }
     if (
       query.lat !== undefined &&
@@ -1954,9 +1962,15 @@ export class PostgresDaycareRepository implements DaycareRepository {
     }
     if (query.age_group) {
       baseValues.push(query.age_group);
-      conditions.push(
-        `$${baseValues.length}::public.age_group_enum = ANY(d.age_groups_supported)`
-      );
+      if (query.age_group === '0_3') {
+        conditions.push(
+          `($${baseValues.length}::public.age_group_enum = ANY(d.age_groups_supported) OR d.age_groups_supported @> ARRAY['0_1','1_2','2_3']::public.age_group_enum[])`
+        );
+      } else {
+        conditions.push(
+          `$${baseValues.length}::public.age_group_enum = ANY(d.age_groups_supported)`
+        );
+      }
     }
     if (
       query.lat !== undefined &&
@@ -2097,8 +2111,19 @@ export class PostgresDaycareRepository implements DaycareRepository {
         d.age_groups_supported::TEXT[] AS age_groups_supported, d.primary_track, d.licensing_regime,
         d.license_status, d.is_subsidized_symbol, d.has_active_stop_order,
         d.has_official_sanction, d.official_sanction_date::TEXT,
-        d.official_sanction_text, d.official_phone_public, d.shelter_status,
-        d.cameras_0_3_status,
+        d.official_sanction_text, d.official_phone_public,
+        CASE
+          WHEN d.shelter_status <> 'unknown'::public.tri_state_status_enum THEN d.shelter_status
+          WHEN COALESCE(rf.has_shelter_yes, FALSE) THEN 'yes'::public.tri_state_status_enum
+          WHEN COALESCE(rf.has_shelter_no, FALSE) THEN 'no'::public.tri_state_status_enum
+          ELSE 'unknown'::public.tri_state_status_enum
+        END AS shelter_status,
+        CASE
+          WHEN d.cameras_0_3_status <> 'unknown'::public.tri_state_status_enum THEN d.cameras_0_3_status
+          WHEN COALESCE(rf.has_cameras_yes, FALSE) THEN 'yes'::public.tri_state_status_enum
+          WHEN COALESCE(rf.has_cameras_no, FALSE) THEN 'no'::public.tri_state_status_enum
+          ELSE 'unknown'::public.tri_state_status_enum
+        END AS cameras_0_3_status,
         COALESCE(rf.includes_friday, FALSE) AS includes_friday,
         COALESCE(rf.includes_nutrition, FALSE) AS includes_nutrition,
         d.official_last_checked_at::TEXT,
@@ -2113,7 +2138,11 @@ export class PostgresDaycareRepository implements DaycareRepository {
         SELECT
           daycare_id,
           BOOL_OR(includes_friday) AS includes_friday,
-          BOOL_OR(includes_nutrition) AS includes_nutrition
+          BOOL_OR(includes_nutrition) AS includes_nutrition,
+          BOOL_OR(reported_shelter_status = 'yes'::public.tri_state_status_enum) AS has_shelter_yes,
+          BOOL_OR(reported_shelter_status = 'no'::public.tri_state_status_enum) AS has_shelter_no,
+          BOOL_OR(reported_cameras_0_3 = 'yes'::public.tri_state_status_enum) AS has_cameras_yes,
+          BOOL_OR(reported_cameras_0_3 = 'no'::public.tri_state_status_enum) AS has_cameras_no
         FROM public.daycare_tuition_reports
         GROUP BY daycare_id
       ) rf ON rf.daycare_id = d.daycare_id
@@ -2527,8 +2556,16 @@ export class PostgresDaycareRepository implements DaycareRepository {
         has_official_sanction: d.has_official_sanction,
         official_sanction_date: d.official_sanction_date,
         official_sanction_text: d.official_sanction_text,
-        shelter_status: d.shelter_status,
-        cameras_0_3_status: d.cameras_0_3_status,
+        shelter_status:
+          d.shelter_status !== 'unknown'
+            ? d.shelter_status
+            : reportsRes.rows.find((r) => r.reported_shelter_status !== 'unknown')
+                ?.reported_shelter_status || 'unknown',
+        cameras_0_3_status:
+          d.cameras_0_3_status !== 'unknown'
+            ? d.cameras_0_3_status
+            : reportsRes.rows.find((r) => r.reported_cameras_0_3 !== 'unknown')
+                ?.reported_cameras_0_3 || 'unknown',
         official_last_checked_at: d.official_last_checked_at,
         regulatory_context_he: buildRegulatoryContextHe({
           licenseStatus: d.license_status,

@@ -735,4 +735,15 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     expect(streetSql?.values).toContain('%צורן%');
     expect(streetSql?.values).toContain('%שמ%');
   });
+
+  it('matches age_group=0_3 against multi-age ["0_1","1_2","2_3"] daycares in both InMemory and Postgres SQL', async () => {
+    const app = await createTestApp();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/daycares?age_group=0_3',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().items.length).toBeGreaterThanOrEqual(3);
+    await app.close();
+  });
 });

@@ -119,7 +119,7 @@ const FILTER_DIALOG_OPTIONS: Record<
     options: [
       { value: 'yes', label: 'מעון סמל מסובסד / תעריף מפוקח' },
       { value: 'no', label: 'מסגרת פרטית (שוק חופשי)' },
-      { value: 'tzaharon', label: 'צהרון בגן עירייה (גילאי 3–6)' },
+      { value: 'tzaharon', label: 'גן עירייה / צהרון מפוקח (גילאי 3–6)' },
     ],
   },
   features: {

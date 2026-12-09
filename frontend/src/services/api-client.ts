@@ -20,6 +20,7 @@ export interface DaycareListItemDto {
   target_age_groups: string[];
   age_group_label_he: string;
   is_subsidized: boolean;
+  framework_track?: string | null;
   license_status: string;
   license_status_label_he: string;
   license_icon_code: 'valid' | 'in_progress' | 'did_not_apply' | 'none';
@@ -247,9 +248,16 @@ export function filterDaycaresClientSide(
       const normalizedSelected = filters.ageGroups.map((g) =>
         g === '0_3' ? '0_3_mixed' : g
       );
-      const matchesAge = item.target_age_groups.some((ag) =>
-        normalizedSelected.includes(ag)
-      );
+      const itemSupportsFull0To3 =
+        item.target_age_groups.includes('0_3_mixed') ||
+        item.target_age_groups.includes('0_3') ||
+        (item.target_age_groups.includes('0_1') &&
+          item.target_age_groups.includes('1_2') &&
+          item.target_age_groups.includes('2_3'));
+      const matchesAge = normalizedSelected.some((sel) => {
+        if (sel === '0_3_mixed') return itemSupportsFull0To3;
+        return item.target_age_groups.includes(sel);
+      });
       if (!matchesAge) return false;
     }
 
@@ -268,11 +276,30 @@ export function filterDaycaresClientSide(
     }
 
     if (filters.subsidy.length > 0) {
+      const track = item.framework_track || null;
       const matchesSubsidy = filters.subsidy.some((sub) => {
-        if (sub === 'yes')
+        if (sub === 'yes') {
+          if (track) {
+            return (
+              track === 'symbol_regulated' ||
+              track === 'rehab_or_welfare' ||
+              (item.is_subsidized && !item.target_age_groups.includes('3_6'))
+            );
+          }
           return item.is_subsidized && !item.target_age_groups.includes('3_6');
-        if (sub === 'no') return !item.is_subsidized;
-        if (sub === 'tzaharon') return item.target_age_groups.includes('3_6');
+        }
+        if (sub === 'no') {
+          if (track) {
+            return track === 'private_full_day' || track === 'private_half_day';
+          }
+          return !item.is_subsidized;
+        }
+        if (sub === 'tzaharon') {
+          if (track) {
+            return track === 'municipal_tzaharon';
+          }
+          return item.target_age_groups.includes('3_6');
+        }
         return true;
       });
       if (!matchesSubsidy) return false;
@@ -590,6 +617,10 @@ function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDt
     target_age_groups: ageGroups,
     age_group_label_he: formatAgeGroupsLabel(ageGroups),
     is_subsidized: isSubsidized,
+    framework_track:
+      raw.primary_track || raw.framework_track
+        ? String(raw.primary_track || raw.framework_track)
+        : null,
     license_status: licenseStatusStr,
     license_status_label_he: licenseLabelHe,
     license_icon_code: iconCode,
@@ -952,6 +983,10 @@ export function normalizeBackendMapPin(raw: Record<string, unknown>): DaycareDet
       .map((ag) => AGE_GROUP_LABELS[ag] || ag)
       .join(', '),
     is_subsidized: isSubsidized,
+    framework_track:
+      raw.track || raw.primary_track
+        ? String(raw.track || raw.primary_track)
+        : null,
     license_status:
       rawLicenseStatus === 'active_license'
         ? 'licensed'
