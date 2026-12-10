@@ -6,9 +6,11 @@ import {
 import {
   CanonicalDaycareCandidate,
   ExternalSourceProvenance,
+  isCodeOnlyDaycareName,
   isTelAvivFallbackCoord,
   SanctionRecord,
   sanitizeDaycareDisplayName,
+  TlvGis624EnrichmentRecord,
 } from './official-sources-parsers.js';
 
 function isValidIsraelPoint(lat: number, lng: number): boolean {
@@ -49,7 +51,8 @@ function hasPreciseAddressCoordinates(c: CanonicalDaycareCandidate): boolean {
  */
 export function resolveAndMergeOfficialDaycares(
   candidates: CanonicalDaycareCandidate[],
-  sanctions: SanctionRecord[] = []
+  sanctions: SanctionRecord[] = [],
+  tlvGis624Enrichments: TlvGis624EnrichmentRecord[] = []
 ): MergedOfficialDaycare[] {
   const mergedList: MergedOfficialDaycare[] = [];
 
@@ -175,21 +178,38 @@ export function resolveAndMergeOfficialDaycares(
       target.municipalGisId =
         target.municipalGisId || candidate.municipalGisId;
 
-      // העדפת שם ממרשם משרד החינוך / העבודה על פני שם גנרי של שכבת GIS
+      // העדפת שם אמיתי ממרשם משרד החינוך / העבודה על פני שם גנרי של שכבת GIS או שם קוד מספרי בלבד
+      const cleanedCandidateName = sanitizeDaycareDisplayName(
+        candidate.displayName
+      );
       if (
-        target.primaryOfficialSource === 'tlv_gis_925' &&
-        candidate.primaryOfficialSource !== 'tlv_gis_925'
+        (target.primaryOfficialSource === 'tlv_gis_925' &&
+          candidate.primaryOfficialSource !== 'tlv_gis_925') ||
+        (isCodeOnlyDaycareName(target.displayName) &&
+          !isCodeOnlyDaycareName(cleanedCandidateName) &&
+          candidate.primaryOfficialSource !== 'tlv_gis_925')
       ) {
-        target.displayName = sanitizeDaycareDisplayName(candidate.displayName);
+        target.displayName = cleanedCandidateName;
         target.normalizedName = candidate.normalizedName;
-        target.primaryOfficialSource = candidate.primaryOfficialSource;
+        if (target.primaryOfficialSource === 'tlv_gis_925') {
+          target.primaryOfficialSource = candidate.primaryOfficialSource;
+        }
       }
 
       target.officialRegistryName =
         target.officialRegistryName || candidate.officialRegistryName;
+      target.neighborhoodHe = target.neighborhoodHe || candidate.neighborhoodHe;
       target.streetNameHe = target.streetNameHe || candidate.streetNameHe;
       target.houseNumberPublic =
         target.houseNumberPublic || candidate.houseNumberPublic;
+      if (
+        (!target.officialShelterStatus ||
+          target.officialShelterStatus === 'unknown') &&
+        candidate.officialShelterStatus &&
+        candidate.officialShelterStatus !== 'unknown'
+      ) {
+        target.officialShelterStatus = candidate.officialShelterStatus;
+      }
 
       if (
         !hasPreciseAddressCoordinates(target) &&
@@ -314,6 +334,67 @@ export function resolveAndMergeOfficialDaycares(
         sourceLicense: 'data.gov.il',
         rawStatusText: sanction.sanctionText,
       });
+    }
+  }
+
+  // העשרת מסגרות רשמיות מצטלבות בתל אביב-יפו משכבה 624 העירונית (ממ"ד רשמי, קיבולת, שכונה וטלפון ללא PII)
+  if (tlvGis624Enrichments.length > 0) {
+    const tlvDaycares = mergedList.filter((d) => d.cityCode === 5000);
+    for (const enrich of tlvGis624Enrichments) {
+      let matched: MergedOfficialDaycare | undefined = enrich.semel
+        ? byMolSymbol.get(enrich.semel) || byMoeSymbol.get(enrich.semel)
+        : undefined;
+
+      if (!matched) {
+        for (const dc of tlvDaycares) {
+          const sameAddress =
+            Boolean(enrich.streetNameHe) &&
+            Boolean(enrich.houseNumberPublic) &&
+            dc.streetNameHe === enrich.streetNameHe &&
+            dc.houseNumberPublic === enrich.houseNumberPublic;
+          const nameSim = trigramSimilarity(
+            dc.normalizedName,
+            enrich.normalizedName
+          );
+          if (
+            (sameAddress && nameSim >= 0.45) ||
+            (sameAddress && isCodeOnlyDaycareName(dc.displayName)) ||
+            nameSim >= 0.88
+          ) {
+            matched = dc;
+            break;
+          }
+        }
+      }
+
+      if (matched) {
+        if (
+          isCodeOnlyDaycareName(matched.displayName) &&
+          !isCodeOnlyDaycareName(enrich.name)
+        ) {
+          matched.displayName = sanitizeDaycareDisplayName(enrich.name);
+        }
+        if (enrich.officialShelterStatus !== 'unknown') {
+          matched.officialShelterStatus = enrich.officialShelterStatus;
+        }
+        if (!matched.officialCapacity && enrich.officialCapacity) {
+          matched.officialCapacity = enrich.officialCapacity;
+        }
+        if (!matched.neighborhoodHe && enrich.neighborhoodHe) {
+          matched.neighborhoodHe = enrich.neighborhoodHe;
+        }
+        if (!matched.officialPhonePublic && enrich.officialPhonePublic) {
+          matched.officialPhonePublic = enrich.officialPhonePublic;
+        }
+        const has624 = matched.externalSources.some(
+          (s) =>
+            s.sourceSystem === 'tlv_gis_624' &&
+            s.externalRecordId === enrich.provenance.externalRecordId
+        );
+        if (!has624) {
+          matched.externalSources.push(enrich.provenance);
+        }
+      }
     }
   }
 
@@ -579,6 +660,7 @@ export async function upsertMergedDaycaresToDb(
           licensing_regime = $13::public.licensing_regime_enum,
           city_code = $14,
           city_name_he = $15,
+          neighborhood_he = COALESCE($35, neighborhood_he),
           street_name_he = COALESCE($16, street_name_he),
           house_number_public = COALESCE($17, house_number_public),
           full_address_public = CASE
@@ -615,6 +697,10 @@ export async function upsertMergedDaycaresToDb(
           has_official_sanction = (has_official_sanction OR $28),
           official_sanction_date = COALESCE($29::DATE, official_sanction_date),
           official_sanction_text = COALESCE($30, official_sanction_text),
+          shelter_status = CASE
+            WHEN $34 IN ('yes', 'no') THEN $34::public.tri_state_status_enum
+            ELSE shelter_status
+          END,
           official_last_checked_at = CURRENT_DATE,
           updated_at = CURRENT_DATE
         WHERE daycare_id = $1
@@ -653,6 +739,8 @@ export async function upsertMergedDaycaresToDb(
           incomingIsApprox,
           incomingHasValidCoords,
           incomingHasMeonot,
+          d.officialShelterStatus || 'unknown',
+          d.neighborhoodHe || null,
         ]
       );
     } else {
@@ -666,22 +754,22 @@ export async function upsertMergedDaycaresToDb(
           external_facility_id, obudget_facility_id, moe_symbol, mol_symbol,
           welfare_symbol, municipal_gis_id, display_name, official_registry_name,
           normalized_name, age_groups_supported, primary_track, licensing_regime,
-          city_code, city_name_he, street_name_he, house_number_public,
+          city_code, city_name_he, neighborhood_he, street_name_he, house_number_public,
           full_address_public, is_location_approximated, geom, operator_entity_name, operator_corp_id,
           official_phone_public, official_capacity, license_status,
           is_official_source, is_active_in_registry, is_subsidized_symbol,
           has_active_stop_order, has_official_sanction, official_sanction_date,
-          official_sanction_text, primary_official_source
+          official_sanction_text, shelter_status, primary_official_source
         ) VALUES (
           $1, $2, $3, $4,
           $5, $6, $7, $8,
           $9, $10::public.age_group_enum[], $11::public.framework_track_enum, $12::public.licensing_regime_enum,
-          $13, $14, $15, $16,
+          $13, $14, $33, $15, $16,
           $17, $31, ST_SetSRID(ST_MakePoint($18, $19), 4326), $20, $21,
           $22, $23, $24::public.license_status_enum,
           TRUE, TRUE, $25,
           $26, $27, $28::DATE,
-          $29, $30
+          $29, $32::public.tri_state_status_enum, $30
         ) RETURNING daycare_id
         `,
         [
@@ -716,6 +804,8 @@ export async function upsertMergedDaycaresToDb(
           d.officialSanctionText || null,
           d.primaryOfficialSource,
           incomingIsApprox,
+          d.officialShelterStatus || 'unknown',
+          d.neighborhoodHe || null,
         ]
       );
       daycareId = insertRes.rows[0].daycare_id;

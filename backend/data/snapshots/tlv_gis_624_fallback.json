@@ -1,0 +1,1350 @@
+{
+  "snapshotDate": "2026-12-10",
+  "source": "gisn.tel-aviv.gov.il MapServer/624 (Zero-PII)",
+  "features": [
+    {
+      "attributes": {
+        "OBJECTID": 1,
+        "UniqueId": "624-1",
+        "semel": 77347,
+        "name": "ניוטון",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "דניאל מוריץ 12",
+        "neighborhood": "נוה אביבים וסביבתה",
+        "phone_number": "054-6688548",
+        "potential_ichlus": 107,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 2,
+        "UniqueId": "624-2",
+        "semel": 87205,
+        "name": "קטנציקים",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "אוסוולדו ארניה 6",
+        "neighborhood": "גני שרונה",
+        "phone_number": "052-8349112",
+        "potential_ichlus": 44,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 3,
+        "UniqueId": "624-3",
+        "semel": 10827,
+        "name": "כיף לי",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "דולצ'ין 20",
+        "neighborhood": "נופי ים",
+        "phone_number": "052-2458158",
+        "potential_ichlus": 82,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 4,
+        "UniqueId": "624-4",
+        "semel": 97808,
+        "name": "קרינה ורחל",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "משה שרת 11",
+        "neighborhood": "הצפון החדש-סביבת ככר המדינה",
+        "phone_number": "054-7282468 / 054-3057282",
+        "potential_ichlus": 30,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 5,
+        "UniqueId": "624-5",
+        "semel": 84350,
+        "name": "גן נשיקות",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "עיר שמש 77",
+        "neighborhood": "גני צהלה, רמות צהלה",
+        "phone_number": "054-6194941",
+        "potential_ichlus": 28,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 6,
+        "UniqueId": "624-6",
+        "semel": 94441,
+        "name": "הגן של אירן ויפעת",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "ישראל ב\"ק 10",
+        "neighborhood": "מונטיפיורי",
+        "phone_number": "054-6373123 / 050-8335952",
+        "potential_ichlus": 75,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 7,
+        "UniqueId": "624-7",
+        "semel": 89458,
+        "name": "הנקודה היהודית",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "מנחם בגין 158",
+        "neighborhood": "מונטיפיורי",
+        "phone_number": "052-7203204",
+        "potential_ichlus": 82,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 8,
+        "UniqueId": "624-8",
+        "semel": 11013,
+        "name": "מונטסורי, שטיינמן",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "שטיינמן 3",
+        "neighborhood": "בבלי",
+        "phone_number": "050-5565945",
+        "potential_ichlus": 30,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 9,
+        "UniqueId": "624-9",
+        "semel": 24968,
+        "name": "גן הארנב",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "צנובר 10",
+        "neighborhood": "עג'מי וגבעת עליה",
+        "phone_number": "054-6327099",
+        "potential_ichlus": 27,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 10,
+        "UniqueId": "624-10",
+        "semel": 83121,
+        "name": "חב\"ד",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "לה גוורדיה 63",
+        "neighborhood": "יד אליהו",
+        "phone_number": null,
+        "potential_ichlus": 83,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 11,
+        "UniqueId": "624-11",
+        "semel": 11075,
+        "name": "החממה של איתי",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "קשאני 4",
+        "neighborhood": "'רמת אביב ג",
+        "phone_number": "054-6238090",
+        "potential_ichlus": 75,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 12,
+        "UniqueId": "624-12",
+        "semel": 84343,
+        "name": "גן ציונה",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "דב הוז 4",
+        "neighborhood": "הצפון הישן-החלק הדרומי",
+        "phone_number": "054-4723785",
+        "potential_ichlus": 57,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 13,
+        "UniqueId": "624-13",
+        "semel": 89370,
+        "name": "הצוללת לערכים",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "אלמגור 3",
+        "neighborhood": "נוה שרת",
+        "phone_number": "054-7543563",
+        "potential_ichlus": 30,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 14,
+        "UniqueId": "624-14",
+        "semel": 14191,
+        "name": "ילדימות",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "ירושלמי 16",
+        "neighborhood": "בבלי",
+        "phone_number": "054-6546962",
+        "potential_ichlus": 77,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 15,
+        "UniqueId": "624-15",
+        "semel": 74401,
+        "name": "פשוט גן מידטאון",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "מנחם בגין 144",
+        "neighborhood": "מונטיפיורי",
+        "phone_number": "054-2518500 / 054-8193933",
+        "potential_ichlus": 74,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 16,
+        "UniqueId": "624-16",
+        "semel": 72272,
+        "name": "פשר נופי ים",
+        "type": "מעון סמל מסובסד",
+        "address": "בשביס זינגר 7",
+        "neighborhood": "נופי ים",
+        "phone_number": "054-6663038",
+        "potential_ichlus": 75,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 17,
+        "UniqueId": "624-17",
+        "semel": 72785,
+        "name": "פשר צהלה",
+        "type": "מעון סמל מסובסד",
+        "address": "המצביאים 28",
+        "neighborhood": "גני צהלה, רמות צהלה",
+        "phone_number": "054-6663038",
+        "potential_ichlus": 78,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 18,
+        "UniqueId": "624-18",
+        "semel": 94276,
+        "name": "פשוט גן נחלת יצחק",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "טירת צבי 9",
+        "neighborhood": "נחלת יצחק",
+        "phone_number": "054-2518500 / 054-8193933",
+        "potential_ichlus": 63,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 19,
+        "UniqueId": "624-19",
+        "semel": 78790,
+        "name": "פשוט גן ברטונוב",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "ברטונוב 3",
+        "neighborhood": "רביבים",
+        "phone_number": "054-2518500 / 054-8193933",
+        "potential_ichlus": 65,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 20,
+        "UniqueId": "624-20",
+        "semel": 12112,
+        "name": "פשר בוגרשוב שחף",
+        "type": "מעון סמל מסובסד",
+        "address": "בוגרשוב 14",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": "054-6663038",
+        "potential_ichlus": 97,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 21,
+        "UniqueId": "624-21",
+        "semel": 55822,
+        "name": "פשר הדר יוסף",
+        "type": "מעון סמל מסובסד",
+        "address": "קהילת בריסק 10",
+        "neighborhood": "הדר-יוסף",
+        "phone_number": "054-6663038",
+        "potential_ichlus": 54,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 22,
+        "UniqueId": "624-22",
+        "semel": 56895,
+        "name": "ויצו שכ' שפירא",
+        "type": "מעון רב תכליתי",
+        "address": "מסלנט 22",
+        "neighborhood": "שפירא",
+        "phone_number": "052-8977284 / 052-7829190",
+        "potential_ichlus": 100,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 23,
+        "UniqueId": "624-23",
+        "semel": 60202,
+        "name": "ויצו כוכב הצפון",
+        "type": "מעון סמל מסובסד",
+        "address": "אבא קובנר 16",
+        "neighborhood": "כוכב הצפון",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 96,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 24,
+        "UniqueId": "624-24",
+        "semel": 56275,
+        "name": "ויצו בוגרשוב",
+        "type": "מעון סמל מסובסד",
+        "address": "בר כוכבא 26",
+        "neighborhood": "הצפון הישן-החלק הדרומי",
+        "phone_number": "052-8977446",
+        "potential_ichlus": 99,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 25,
+        "UniqueId": "624-25",
+        "semel": 69914,
+        "name": "ויצו בי\"ח איכילוב",
+        "type": "מעון סמל מסובסד",
+        "address": "דפנה 7",
+        "neighborhood": "הצפון החדש-החלק הדרומי",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 75,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 26,
+        "UniqueId": "624-26",
+        "semel": 56226,
+        "name": "ויצו מגן אברהם-בית קנדה",
+        "type": "מעון רב תכליתי",
+        "address": "מגן אברהם 25",
+        "neighborhood": "צפון יפו",
+        "phone_number": "050-9365141",
+        "potential_ichlus": 79,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 27,
+        "UniqueId": "624-27",
+        "semel": 70326,
+        "name": "ויצו פלורנטין - מעון",
+        "type": "מעון סמל מסובסד",
+        "address": "ידידיה פרנקל 17",
+        "neighborhood": "פלורנטין",
+        "phone_number": "052-8977446",
+        "potential_ichlus": 76,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 28,
+        "UniqueId": "624-28",
+        "semel": 70839,
+        "name": "בובליק",
+        "type": "מעון סמל מסובסד",
+        "address": "שלומציון המלכה 38",
+        "neighborhood": "הצפון החדש - החלק הצפוני",
+        "phone_number": "052-3955200",
+        "potential_ichlus": 102,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 29,
+        "UniqueId": "624-29",
+        "semel": 56309,
+        "name": "ויצו יד אליהו",
+        "type": "מעון סמל מסובסד",
+        "address": "נגבה 33",
+        "neighborhood": "יד אליהו",
+        "phone_number": "052-4755075",
+        "potential_ichlus": 90,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 30,
+        "UniqueId": "624-30",
+        "semel": 56218,
+        "name": "ויצו בית פרו",
+        "type": "מעון רב תכליתי",
+        "address": "הפעמונית 7",
+        "neighborhood": "(יפו ד' (גבעת התמרים",
+        "phone_number": "050-9365141",
+        "potential_ichlus": 76,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 31,
+        "UniqueId": "624-31",
+        "semel": 55806,
+        "name": "ויצו קרית שלום",
+        "type": "מעון סמל מסובסד",
+        "address": "ליויק 7",
+        "neighborhood": "קרית שלום",
+        "phone_number": "052-8977284",
+        "potential_ichlus": 83,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 32,
+        "UniqueId": "624-32",
+        "semel": 56267,
+        "name": "ויצו ויצמן",
+        "type": "מעון סמל מסובסד",
+        "address": "ויצמן 7",
+        "neighborhood": "הצפון החדש-החלק הדרומי",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 138,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 33,
+        "UniqueId": "624-33",
+        "semel": 56200,
+        "name": "ויצו בית פורג'",
+        "type": "מעון רב תכליתי",
+        "address": "התקוה 70",
+        "neighborhood": "התקוה",
+        "phone_number": "050-9365141",
+        "potential_ichlus": 80,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 34,
+        "UniqueId": "624-34",
+        "semel": 56333,
+        "name": "ויצו ל ' - בורלא",
+        "type": "מעון סמל מסובסד",
+        "address": "בורלא 2",
+        "neighborhood": "'תכנית ל",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 80,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 35,
+        "UniqueId": "624-35",
+        "semel": 56325,
+        "name": "ויצו נוה חן",
+        "type": "מעון סמל מסובסד",
+        "address": "יעקב סלע 22",
+        "neighborhood": "ניר אביב",
+        "phone_number": "052-24267100",
+        "potential_ichlus": 78,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 36,
+        "UniqueId": "624-36",
+        "semel": 56192,
+        "name": "ויצו רמת ישראל",
+        "type": "מעון סמל מסובסד",
+        "address": "דם המכבים 21",
+        "neighborhood": "ביצרון ורמת ישראל",
+        "phone_number": "050-9365141",
+        "potential_ichlus": 79,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 37,
+        "UniqueId": "624-37",
+        "semel": 58057,
+        "name": "ויצו רמז ארלוזורוב",
+        "type": "מעון סמל מסובסד",
+        "address": "ארלוזרוב 95",
+        "neighborhood": "הצפון החדש-סביבת ככר המדינה",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 79,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 38,
+        "UniqueId": "624-38",
+        "semel": 56903,
+        "name": "ויצו בירנית",
+        "type": "מעון סמל מסובסד",
+        "address": "בירנית 4",
+        "neighborhood": "לבנה,ידידיה",
+        "phone_number": "050-9365141",
+        "potential_ichlus": 80,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 39,
+        "UniqueId": "624-39",
+        "semel": 57893,
+        "name": "ויצו אוניברסיטת ת\"א (גפני)",
+        "type": "מעון סמל מסובסד",
+        "address": "גורג' וייז 1",
+        "neighborhood": "אוניברסיטת ת\"א",
+        "phone_number": "052-8977346",
+        "potential_ichlus": 68,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 40,
+        "UniqueId": "624-40",
+        "semel": 56317,
+        "name": "ויצו נוה צה\"ל",
+        "type": "מעון סמל מסובסד",
+        "address": "דרך ההגנה 118",
+        "neighborhood": "התקוה",
+        "phone_number": "052-4755075",
+        "potential_ichlus": 81,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 41,
+        "UniqueId": "624-41",
+        "semel": 56291,
+        "name": "ויצו המשתלה",
+        "type": "מעון סמל מסובסד",
+        "address": "לוין קיפניס 6",
+        "neighborhood": "המשתלה",
+        "phone_number": "052-8977446",
+        "potential_ichlus": 75,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 42,
+        "UniqueId": "624-42",
+        "semel": 70169,
+        "name": "נעמת פיקוס",
+        "type": "מעון סמל מסובסד",
+        "address": "אליהו ברלין 4",
+        "neighborhood": "צוקי אביב",
+        "phone_number": "054-4717518",
+        "potential_ichlus": 82,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 43,
+        "UniqueId": "624-43",
+        "semel": 55731,
+        "name": "נעמת חמניה",
+        "type": "מעון סמל מסובסד",
+        "address": "חוני המעגל 5",
+        "neighborhood": "הצפון החדש - החלק הצפוני",
+        "phone_number": "052-3883015",
+        "potential_ichlus": 185,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 44,
+        "UniqueId": "624-44",
+        "semel": 69617,
+        "name": "נעמת ריחן",
+        "type": "מעון רב תכליתי",
+        "address": "מאור עניים 4",
+        "neighborhood": "צהלון ושיכוני חסכון",
+        "phone_number": "054-8084810",
+        "potential_ichlus": 81,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 45,
+        "UniqueId": "624-45",
+        "semel": 56366,
+        "name": "ויצו רמת אביב-פיינשטיין",
+        "type": "מעון סמל מסובסד",
+        "address": "מאיר פיינשטיין 20",
+        "neighborhood": "'רמת אביב ג",
+        "phone_number": "054-6554481",
+        "potential_ichlus": 107,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 46,
+        "UniqueId": "624-46",
+        "semel": 56242,
+        "name": "נעמת השלום",
+        "type": "מעון סמל מסובסד",
+        "address": "אריסטו 18",
+        "neighborhood": "יפו ג' ונוה גולן",
+        "phone_number": "050-5657315",
+        "potential_ichlus": 70,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 47,
+        "UniqueId": "624-47",
+        "semel": 55749,
+        "name": "נעמת ליצ'י",
+        "type": "מעון סמל מסובסד",
+        "address": "ארבר 26",
+        "neighborhood": "נוה עופר",
+        "phone_number": "052-8900758",
+        "potential_ichlus": 50,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 48,
+        "UniqueId": "624-48",
+        "semel": 55756,
+        "name": "נעמת אדמונית",
+        "type": "מעון רב תכליתי",
+        "address": "סנפיר 9",
+        "neighborhood": "נוה חן",
+        "phone_number": "050-9768970",
+        "potential_ichlus": 88,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 49,
+        "UniqueId": "624-49",
+        "semel": 55798,
+        "name": "נעמת צופית",
+        "type": "מעון סמל מסובסד",
+        "address": "לאה גולדברג 6",
+        "neighborhood": "'נאות אפקה ב",
+        "phone_number": "054-4716357",
+        "potential_ichlus": 107,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 50,
+        "UniqueId": "624-50",
+        "semel": 56648,
+        "name": "אמונה נווה צהל",
+        "type": "מעון סמל מסובסד",
+        "address": "הרטוב 5",
+        "neighborhood": "התקוה",
+        "phone_number": "052-4742118",
+        "potential_ichlus": 90,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 51,
+        "UniqueId": "624-51",
+        "semel": 56689,
+        "name": "נעמת סיגליות",
+        "type": "מעון סמל מסובסד",
+        "address": "דיזינגוף 221",
+        "neighborhood": "הצפון הישן - החלק הצפוני",
+        "phone_number": "050-2774722",
+        "potential_ichlus": 82,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 52,
+        "UniqueId": "624-52",
+        "semel": 72363,
+        "name": "נעמת איילון",
+        "type": "מעון סמל מסובסד",
+        "address": "בן סירא 4",
+        "neighborhood": "בבלי",
+        "phone_number": "052-6962628",
+        "potential_ichlus": 112,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 53,
+        "UniqueId": "624-53",
+        "semel": 56713,
+        "name": "נשות חירות בוקשפן",
+        "type": "מעון סמל מסובסד",
+        "address": "בוקשפן דוד 3",
+        "neighborhood": "'רמת אביב ג",
+        "phone_number": "052-3312526",
+        "potential_ichlus": 100,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 54,
+        "UniqueId": "624-54",
+        "semel": 56697,
+        "name": "נשות חירות ברושים כפר שלם",
+        "type": "מעון סמל מסובסד",
+        "address": "לובטקין 15",
+        "neighborhood": "כפיר",
+        "phone_number": "050-5627735",
+        "potential_ichlus": 50,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 55,
+        "UniqueId": "624-55",
+        "semel": null,
+        "name": "אלסמא",
+        "type": "מעון סמל מסובסד",
+        "address": "עירית 15",
+        "neighborhood": "יפו ג' ונוה גולן",
+        "phone_number": "052-4852025",
+        "potential_ichlus": 70,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 56,
+        "UniqueId": "624-56",
+        "semel": null,
+        "name": "נעמת דובדבן",
+        "type": "מעון סמל מסובסד",
+        "address": "ישראל גורי 23",
+        "neighborhood": "קרית שלום",
+        "phone_number": "050-8195386",
+        "potential_ichlus": 89,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 57,
+        "UniqueId": "624-57",
+        "semel": null,
+        "name": "מעון דובדבן",
+        "type": "מעון שיקומי",
+        "address": "צביה לובטקין 30",
+        "neighborhood": "נוה אליעזר וכפר שלם מזרח",
+        "phone_number": "052-6762522",
+        "potential_ichlus": null,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 58,
+        "UniqueId": "624-58",
+        "semel": null,
+        "name": "מיחא",
+        "type": "מעון שיקומי",
+        "address": "רדינג 23",
+        "neighborhood": "רמת-אביב",
+        "phone_number": "054-6530390",
+        "potential_ichlus": null,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 59,
+        "UniqueId": "624-59",
+        "semel": 70367,
+        "name": "אמלי רמת אביב",
+        "type": "מעון סמל מסובסד",
+        "address": "כפר יונה 15",
+        "neighborhood": "רמת-אביב",
+        "phone_number": "054-8631150",
+        "potential_ichlus": 88,
+        "mmd": "חלקי"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 60,
+        "UniqueId": "624-60",
+        "semel": 56499,
+        "name": "אמונה יפו ג'",
+        "type": "מעון סמל מסובסד",
+        "address": "אייזיק חריף 21",
+        "neighborhood": "יפו ג' ונוה גולן",
+        "phone_number": "050-8774541",
+        "potential_ichlus": 103,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 61,
+        "UniqueId": "624-61",
+        "semel": null,
+        "name": "פרח תל אביב",
+        "type": "מעון שיקומי",
+        "address": "תוצרת הארץ 14",
+        "neighborhood": "נחלת יצחק",
+        "phone_number": "052-3568833",
+        "potential_ichlus": null,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 62,
+        "UniqueId": "624-62",
+        "semel": null,
+        "name": "בית הולנד",
+        "type": "מעון שיקומי",
+        "address": "אריסטו 16",
+        "neighborhood": "יפו ג' ונוה גולן",
+        "phone_number": "050-6662357",
+        "potential_ichlus": null,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 63,
+        "UniqueId": "624-63",
+        "semel": null,
+        "name": "המשתלה תל אביב",
+        "type": "מעון שיקומי",
+        "address": "וילנסקי 16",
+        "neighborhood": "המשתלה",
+        "phone_number": "054-9778269",
+        "potential_ichlus": null,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 64,
+        "UniqueId": "624-64",
+        "semel": 100900,
+        "name": "אילנה משולם",
+        "type": "משפחתון סמל מסובסד",
+        "address": "מרכלת 6",
+        "neighborhood": "פלורנטין",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 65,
+        "UniqueId": "624-65",
+        "semel": 430230,
+        "name": "ננסי מנסור מדבק",
+        "type": "משפחתון סמל מסובסד",
+        "address": "מרכלת 6",
+        "neighborhood": "פלורנטין",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 66,
+        "UniqueId": "624-66",
+        "semel": 430215,
+        "name": "טמאיב תמי",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "אירוס 9",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 67,
+        "UniqueId": "624-67",
+        "semel": 430209,
+        "name": "אבלייב חפצי",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "מנחם ארבר 17",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 68,
+        "UniqueId": "624-68",
+        "semel": 430224,
+        "name": "סיזנייב רחל",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "צונץ 15",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 69,
+        "UniqueId": "624-69",
+        "semel": 430238,
+        "name": "טוקוב מאיה",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "הקשת 47",
+        "neighborhood": "קרית שלום",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 70,
+        "UniqueId": "624-70",
+        "semel": 430227,
+        "name": "אבו עקלין פטמה",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "פייר מנדס פרנס 5",
+        "neighborhood": "עג'מי וגבעת עליה",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 71,
+        "UniqueId": "624-71",
+        "semel": 430228,
+        "name": "אבו עקלין סנין",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "פייר מנדס פרנס 5",
+        "neighborhood": "עג'מי וגבעת עליה",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 72,
+        "UniqueId": "624-72",
+        "semel": 430235,
+        "name": "שניר אמאל",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "יסעור 4",
+        "neighborhood": "עג'מי וגבעת עליה",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 73,
+        "UniqueId": "624-73",
+        "semel": 430239,
+        "name": "זריאלוב ילנה",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "ברוך קרוא 11",
+        "neighborhood": "יפו ג' ונוה גולן",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 74,
+        "UniqueId": "624-74",
+        "semel": 430210,
+        "name": "אילנה אמינוב",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "זלמן שזר 56",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 75,
+        "UniqueId": "624-75",
+        "semel": 430217,
+        "name": "נילי יצחקוב",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "שז\"ר זלמן 47",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 76,
+        "UniqueId": "624-76",
+        "semel": 430221,
+        "name": "מירזייב בלה",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "שז\"ר זלמן 25",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 77,
+        "UniqueId": "624-77",
+        "semel": 430241,
+        "name": "מיאדה מסרי",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "הערמון 21",
+        "neighborhood": "עג'מי וגבעת עליה",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 78,
+        "UniqueId": "624-78",
+        "semel": 83394,
+        "name": "אגמון סלאם",
+        "type": "יוניטף",
+        "address": "האגמון 11",
+        "neighborhood": "התקוה",
+        "phone_number": null,
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 79,
+        "UniqueId": "624-79",
+        "semel": 70144,
+        "name": "פשר אביב TLV",
+        "type": "מעון סמל מסובסד",
+        "address": "חשמונאים 96",
+        "neighborhood": "גני שרונה",
+        "phone_number": "054-6663038/054-7712154",
+        "potential_ichlus": 74,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 80,
+        "UniqueId": "624-80",
+        "semel": 81463,
+        "name": "הגדוד שרלוט",
+        "type": "יוניטף",
+        "address": "הגדוד העברי 43",
+        "neighborhood": "נוה שאנן",
+        "phone_number": null,
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 81,
+        "UniqueId": "624-81",
+        "semel": 14449,
+        "name": "הגינה - אימנט",
+        "type": "יוניטף",
+        "address": "לוינסקי 95",
+        "neighborhood": "נוה שאנן",
+        "phone_number": "054-8679590",
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 82,
+        "UniqueId": "624-82",
+        "semel": 79939,
+        "name": "השיטה- אדווינה",
+        "type": "יוניטף",
+        "address": "השיטה 7",
+        "neighborhood": "התקוה",
+        "phone_number": null,
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 83,
+        "UniqueId": "624-83",
+        "semel": 13706,
+        "name": "חנה",
+        "type": "יוניטף",
+        "address": "שח\"ל 8",
+        "neighborhood": "שפירא",
+        "phone_number": "052-8314213",
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 84,
+        "UniqueId": "624-84",
+        "semel": 14183,
+        "name": "יסוד- זיאנדה",
+        "type": "יוניטף",
+        "address": "לוינסקי 119",
+        "neighborhood": "נוה שאנן",
+        "phone_number": null,
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 85,
+        "UniqueId": "624-85",
+        "semel": 10520,
+        "name": "סלמה- אשה",
+        "type": "יוניטף",
+        "address": "נחלת בנימין 142",
+        "neighborhood": "פלורנטין",
+        "phone_number": null,
+        "potential_ichlus": null,
+        "mmd": ""
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 86,
+        "UniqueId": "624-86",
+        "semel": 0,
+        "name": "אירן ויפעת",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "ישראל ב\"ק 13",
+        "neighborhood": "מונטיפיורי",
+        "phone_number": null,
+        "potential_ichlus": 0,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 87,
+        "UniqueId": "624-87",
+        "semel": 430204,
+        "name": "פרץ חיות 38 דירה 2",
+        "type": "משפחתון סמל מסובסד",
+        "address": "פרץ חיות 38",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 88,
+        "UniqueId": "624-88",
+        "semel": 430206,
+        "name": "פרץ חיות 38  דירה 3",
+        "type": "משפחתון סמל מסובסד",
+        "address": "פרץ חיות 38",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 89,
+        "UniqueId": "624-89",
+        "semel": 0,
+        "name": "פשר אביבים",
+        "type": "מעון סמל מסובסד",
+        "address": "גרציאני יצחק 10",
+        "neighborhood": "גני שרונה",
+        "phone_number": null,
+        "potential_ichlus": 0,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 90,
+        "UniqueId": "624-90",
+        "semel": 430245,
+        "name": "פרץ חיות 38 דירה 4",
+        "type": "משפחתון סמל מסובסד",
+        "address": "פרץ חיות 38",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 91,
+        "UniqueId": "624-91",
+        "semel": 11781,
+        "name": "פשר הסוללים",
+        "type": "מעון סמל מסובסד",
+        "address": "תובל 11",
+        "neighborhood": "ביצרון ורמת ישראל",
+        "phone_number": null,
+        "potential_ichlus": 90,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 92,
+        "UniqueId": "624-92",
+        "semel": 430244,
+        "name": "פרץ חיות 38 דירה 7",
+        "type": "משפחתון סמל מסובסד",
+        "address": "פרץ חיות 38",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "לא קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 93,
+        "UniqueId": "624-93",
+        "semel": 10093,
+        "name": "ממלכת אור",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "מרכז מגיד, שדרות נורדאו 63",
+        "neighborhood": "הצפון הישן - החלק הצפוני",
+        "phone_number": "052-5456295",
+        "potential_ichlus": 110,
+        "mmd": "קיים"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 94,
+        "UniqueId": "624-94",
+        "semel": 11800,
+        "name": "ילדימות עמיאל",
+        "type": "מעון פרטי בנכס עירוני",
+        "address": "הרב עמיאל 22",
+        "neighborhood": "הצפון החדש - החלק הצפוני",
+        "phone_number": null,
+        "potential_ichlus": 35,
+        "mmd": null
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 95,
+        "UniqueId": "624-95",
+        "semel": 200111,
+        "name": "תל גיבורים 28 כניסה א'",
+        "type": "משפחתון סמל- בבית המטפלת",
+        "address": "תל גיבורים 28",
+        "neighborhood": "נוה עופר",
+        "phone_number": null,
+        "potential_ichlus": 5,
+        "mmd": "קיים מקלט בבניין"
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 96,
+        "UniqueId": "624-96",
+        "semel": 56283,
+        "name": "ויצו המלך ג'ורג'",
+        "type": "מעון סמל מסובסד",
+        "address": "קינג ג'ורג' 35",
+        "neighborhood": "לב תל-אביב",
+        "phone_number": null,
+        "potential_ichlus": 96,
+        "mmd": "קיים"
+      }
+    }
+  ]
+}

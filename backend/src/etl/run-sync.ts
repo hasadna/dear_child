@@ -21,6 +21,7 @@ import {
   fetchDataGovDatastoreRecords,
   fetchMoEGetMeonotRecords,
   fetchMoESanctionsRecords,
+  fetchTlvGisLayer624Records,
   geocodeMissingAddressesCached,
   GeocodeRequestItem,
   LIVE_SOURCE_URLS,
@@ -35,10 +36,12 @@ import {
   parseMoESanctionJsonRecord,
   parseOpenBudgetFacilityRow,
   parseProcessedFacilitiesCsvRow,
+  parseTlvGisLayer624Feature,
   parseTlvGisLayer925Row,
   parseWelfareFrameRow,
   registerDynamicCities,
   SanctionRecord,
+  TlvGis624EnrichmentRecord,
 } from './official-sources-parsers.js';
 import {
   insertTlvSeedSubmissionsToDb,
@@ -61,6 +64,7 @@ export interface EtlBatchInput {
   welfareFramesCsv?: string;
   welfareFramesRows?: Array<Record<string, string>>;
   tlvGisLayer925Csv?: string;
+  tlvGisLayer624Features?: Array<Record<string, unknown>>;
   tlvCommunitySheetCsv?: string;
 }
 
@@ -73,6 +77,7 @@ export function processEtlBatchInMemory(input: EtlBatchInput): {
 } {
   const candidates: CanonicalDaycareCandidate[] = [];
   const sanctions: SanctionRecord[] = [];
+  const tlvGis624Enrichments: TlvGis624EnrichmentRecord[] = [];
 
   if (input.facilitiesDatapackageCsv) {
     for (const row of parseCsvRecords(input.facilitiesDatapackageCsv)) {
@@ -162,7 +167,18 @@ export function processEtlBatchInMemory(input: EtlBatchInput): {
     }
   }
 
-  const mergedDaycares = resolveAndMergeOfficialDaycares(candidates, sanctions);
+  if (input.tlvGisLayer624Features) {
+    for (const feat of input.tlvGisLayer624Features) {
+      const parsed = parseTlvGisLayer624Feature(feat);
+      if (parsed) tlvGis624Enrichments.push(parsed);
+    }
+  }
+
+  const mergedDaycares = resolveAndMergeOfficialDaycares(
+    candidates,
+    sanctions,
+    tlvGis624Enrichments
+  );
 
   const tlvSeedResult = input.tlvCommunitySheetCsv
     ? matchAndBuildTlvCommunitySheetSeed(
@@ -363,7 +379,7 @@ async function main() {
     }
 
     if (runWeeklySources) {
-      const [meonotRes, sanctionsRes, mosdotRes, laborRes, welfareRes] =
+      const [meonotRes, sanctionsRes, mosdotRes, laborRes, welfareRes, tlv624Res] =
         await Promise.all([
           batchInput.moeGetMeonotCsv
             ? Promise.resolve(null)
@@ -389,6 +405,7 @@ async function main() {
                 LIVE_SOURCE_URLS.dataGovResourceIds.welfareFrames,
                 { filters: { Status_des: 'פעילה' }, pageSize: 5000, maxRecords: 15000 }
               ),
+          fetchTlvGisLayer624Records(),
         ]);
 
       if (meonotRes) {
@@ -406,11 +423,24 @@ async function main() {
         sourceReport.moeSanctions = {
           ok: sanctionsRes.ok,
           count: sanctionsRes.data?.length || 0,
+          usedFallback: Boolean(sanctionsRes.usedFallback),
           durationMs: sanctionsRes.durationMs,
           error: sanctionsRes.error,
         };
         if (sanctionsRes.ok) batchInput.moeSanctionsJson = sanctionsRes.data;
         else if (sanctionsRes.error) errors.push(`moeSanctions: ${sanctionsRes.error}`);
+      }
+
+      if (tlv624Res) {
+        sourceReport.tlvGisLayer624 = {
+          ok: tlv624Res.ok,
+          count: tlv624Res.data?.length || 0,
+          usedFallback: Boolean(tlv624Res.usedFallback),
+          durationMs: tlv624Res.durationMs,
+          error: tlv624Res.error,
+        };
+        if (tlv624Res.ok) batchInput.tlvGisLayer624Features = tlv624Res.data;
+        else if (tlv624Res.error) errors.push(`tlvGisLayer624: ${tlv624Res.error}`);
       }
 
       if (mosdotRes) {

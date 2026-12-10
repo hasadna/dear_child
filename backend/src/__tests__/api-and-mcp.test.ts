@@ -92,7 +92,7 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
       url: '/api/v1/daycares?format=map_pins',
     });
     expect(pinsRes.statusCode).toBe(200);
-    expect(pinsRes.headers['cache-control']).toContain('public, max-age=300');
+    expect(pinsRes.headers['cache-control']).toContain('must-revalidate');
     const pinsJson = pinsRes.json();
     expect(pinsJson.pins.length).toBeGreaterThanOrEqual(4);
     expect(pinsJson.pins[0]).toHaveProperty('pin_label');
@@ -757,7 +757,7 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     expect(res1.statusCode).toBe(200);
     const etag = res1.headers.etag as string;
     expect(etag).toBeTruthy();
-    expect(res1.headers['cache-control']).toContain('max-age=300');
+    expect(res1.headers['cache-control']).toContain('must-revalidate');
     const body = res1.json();
     expect(body.compact?.v).toBe(2);
     expect(Array.isArray(body.compact?.rows)).toBe(true);
@@ -926,5 +926,59 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     expect(afterDel.json().items).toHaveLength(0);
 
     await app.close();
+  });
+
+  it('injects dynamic escaped OpenGraph meta tags on GET /?daycare=<id> and /?saved=... for rich WhatsApp previews', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const tmpStaticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yh-og-test-'));
+    fs.writeFileSync(
+      path.join(tmpStaticDir, 'index.html'),
+      '<!doctype html><html lang="he"><head><title>ילדי היקר</title><meta name="description" content="ברירת מחדל" /></head><body><div id="root"></div></body></html>',
+      'utf8'
+    );
+
+    try {
+      const app = await buildServer({
+        config: {
+          ...loadConfig({
+            NODE_ENV: 'test',
+            FRONTEND_STATIC_DIR: tmpStaticDir,
+          }),
+          frontendStaticDir: tmpStaticDir,
+        },
+        repository: new InMemoryDaycareRepository({ seedDemoData: true }),
+      });
+
+      // 1. Default root serves baseline OpenGraph tags
+      const rootRes = await app.inject({ method: 'GET', url: '/' });
+      expect(rootRes.statusCode).toBe(200);
+      expect(rootRes.headers['content-type']).toContain('text/html');
+      expect(rootRes.body).toContain('property="og:title"');
+
+      // 2. Shared daycare link injects rich daycare name, city, license & price
+      const sharedRes = await app.inject({
+        method: 'GET',
+        url: '/?daycare=a8f5c2d1-4e9b-4a12-9c81-7b3d2e1f0a99',
+      });
+      expect(sharedRes.statusCode).toBe(200);
+      expect(sharedRes.body).toContain('מעון יום כוכב הצפון');
+      expect(sharedRes.body).toContain('תל אביב - יפו');
+      expect(sharedRes.body).toContain('5,600');
+      expect(sharedRes.body).toContain('property="og:description"');
+
+      // 3. Shared shortlist link (?saved=...) injects saved list count safely
+      const savedRes = await app.inject({
+        method: 'GET',
+        url: '/?saved=a8f5c2d1-4e9b-4a12-9c81-7b3d2e1f0a99,b7e4d3c2-5f1a-4b23-8d92-6c4e3f2a1b88',
+      });
+      expect(savedRes.statusCode).toBe(200);
+      expect(savedRes.body).toContain('2 מסגרות שמורות');
+
+      await app.close();
+    } finally {
+      fs.rmSync(tmpStaticDir, { recursive: true, force: true });
+    }
   });
 });

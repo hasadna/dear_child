@@ -194,7 +194,7 @@ export async function registerPublicRoutes(
         };
       });
 
-      reply.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      reply.header('Cache-Control', 'public, max-age=0, must-revalidate');
       reply.header('ETag', entry.etag);
       reply.header('Vary', 'Accept-Encoding');
 

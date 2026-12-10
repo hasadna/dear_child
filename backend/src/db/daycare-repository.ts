@@ -3225,17 +3225,19 @@ export class PostgresDaycareRepository implements DaycareRepository {
         `(display_name ILIKE $1 OR normalized_name ILIKE ${likeIdx} OR display_name ILIKE ${likeIdx} OR COALESCE(full_address_public, '') ILIKE ${likeIdx})`
       );
     } else {
-      // Prefilter אינדקסי על normalized_name (GIN pg_trgm) או city_code (B-Tree)
-      const dcPrefilter: string[] = [];
-      for (const t of textTokens.filter((tok) => tok.length >= 3)) {
-        daycareValues.push(`%${t}%`);
-        dcPrefilter.push(`normalized_name ILIKE $${daycareValues.length}`);
-      }
-      if (tokenMatchedCityCodes.length > 0) {
-        daycareValues.push(tokenMatchedCityCodes);
-        dcPrefilter.push(`city_code = ANY($${daycareValues.length}::INT[])`);
-      }
-      if (dcPrefilter.length > 0) {
+      // Prefilter אינדקסי על normalized_name (GIN pg_trgm) או city_code (B-Tree) — רק כשיש לפחות טוקן אחד באורך >= 3,
+      // כדי שחיפושים של מילים קצרות (כגון "גן אל על" או "דו רה מי") לא ייחסמו בטעות לערים אקראיות
+      const longTokens = textTokens.filter((tok) => tok.length >= 3);
+      if (longTokens.length > 0) {
+        const dcPrefilter: string[] = [];
+        for (const t of longTokens) {
+          daycareValues.push(`%${t}%`);
+          dcPrefilter.push(`normalized_name ILIKE $${daycareValues.length}`);
+        }
+        if (tokenMatchedCityCodes.length > 0) {
+          daycareValues.push(tokenMatchedCityCodes);
+          dcPrefilter.push(`city_code = ANY($${daycareValues.length}::INT[])`);
+        }
         daycareWhere.push(`(${dcPrefilter.join(' OR ')})`);
       }
 

@@ -43,7 +43,8 @@ export interface ExternalSourceProvenance {
     | 'moe_mirsham_sanctions'
     | 'mol_daycare'
     | 'welfare'
-    | 'tlv_gis_925';
+    | 'tlv_gis_925'
+    | 'tlv_gis_624';
   externalRecordId: string;
   sourceLicense: 'ODbL-1.0' | 'CC-BY-SA-4.0' | 'data.gov.il' | 'TLV-OpenData';
   rawStatusText?: string;
@@ -87,6 +88,7 @@ export interface CanonicalDaycareCandidate {
   hasOfficialSanction: boolean;
   officialSanctionDate?: string | null;
   officialSanctionText?: string | null;
+  officialShelterStatus?: 'yes' | 'no' | 'unknown';
 
   primaryOfficialSource: string;
   provenance: ExternalSourceProvenance;
@@ -218,9 +220,10 @@ export function sanitizeDaycareDisplayName(rawName: string): string {
     cleaned = cleaned.slice(1).trim();
   }
 
-  // אם נותר קוד מספרי עם מקף (כגון "200-13" או "21-002" בגני משרד החינוך) — מציגים שם ברור להורה
-  if (/^\d{1,4}[-/]\d{1,4}$/.test(cleaned)) {
-    return `גן ילדים (קוד ${cleaned})`;
+  // אם נותר קוד מספרי עם מפרידים או רווחים (כגון "200-13", "21-002", "200 - 13", "21_002" או "14-003-2") — מציגים שם ברור להורה
+  if (/^\d{1,5}(?:(?:\s*[-_/]\s*|\s+)\d{1,5})+$/.test(cleaned)) {
+    const normalizedCode = cleaned.replace(/(?:\s*[-_/]\s*|\s+)/g, '-');
+    return `גן ילדים (קוד ${normalizedCode})`;
   }
 
   // אם נותר מספר בלבד (למשל "002" או "399" בגני עירייה) — מציגים כ"גן <מספר>"
@@ -229,6 +232,22 @@ export function sanitizeDaycareDisplayName(rawName: string): string {
   }
 
   return cleaned || rawName.trim();
+}
+
+/**
+ * בדיקה האם שם המסגרת מבוסס על קוד מספרי / שם גנרי בלבד (לצורך שדרוג לשם אמיתי בעת מיזוג ישויות וסדר מיון)
+ */
+export function isCodeOnlyDaycareName(name: string): boolean {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return true;
+  if (trimmed === 'מסגרת חינוך') return true;
+  if (/^\d+$/.test(trimmed)) return true;
+  if (/^\d{1,5}(?:(?:\s*[-_/]\s*|\s+)\d{1,5})+$/.test(trimmed)) return true;
+  if (/^(?:גן ילדים|מעון יום|משפחתון מפוקח)\s*\(קוד\s+[^)]+\)$/.test(trimmed)) {
+    return true;
+  }
+  if (/^גן\s+\d+$/.test(trimmed)) return true;
+  return false;
 }
 
 function isValidIsraelCoordinate(lat: number, lng: number): boolean {
@@ -1063,6 +1082,105 @@ export function parseWelfareFrameRow(
       externalRecordId: welfareSymbol,
       sourceLicense: 'data.gov.il',
       rawStatusText: typeDescr,
+    },
+  };
+}
+
+export interface TlvGis624EnrichmentRecord {
+  externalRecordId: string;
+  semel: string | null;
+  name: string;
+  normalizedName: string;
+  streetNameHe: string | null;
+  houseNumberPublic: string | null;
+  neighborhoodHe: string | null;
+  officialPhonePublic: string | null;
+  officialCapacity: number | null;
+  officialShelterStatus: 'yes' | 'no' | 'unknown';
+  provenance: ExternalSourceProvenance;
+}
+
+/**
+ * 11. פענוח רשומה משכבה 624 ב-GIS עיריית תל אביב-יפו (מעונות מוכרים לגיל הרך — העשרת ממ"ד רשמי וקיבולת למסגרות מצטלבות בלבד)
+ * מסנן לחלוטין שמות מנהלות (name_mang) וטלפונים אישיים (05x) של משפחתונים ביתיים (Zero-PII — D-23).
+ */
+export function parseTlvGisLayer624Feature(
+  featureOrAttrs: Record<string, unknown>
+): TlvGis624EnrichmentRecord | null {
+  const attrs =
+    featureOrAttrs.attributes &&
+    typeof featureOrAttrs.attributes === 'object'
+      ? (featureOrAttrs.attributes as Record<string, unknown>)
+      : featureOrAttrs;
+
+  const rawId = cleanSymbol(
+    attrs.UniqueId
+      ? String(attrs.UniqueId)
+      : attrs.OBJECTID !== undefined && attrs.OBJECTID !== null
+        ? String(attrs.OBJECTID)
+        : null
+  );
+  const name = String(attrs.name || '').trim();
+  if (!rawId || !name) return null;
+
+  const semel = cleanSymbol(
+    attrs.semel !== undefined && attrs.semel !== null
+      ? String(attrs.semel)
+      : null
+  );
+  const typeStr = String(attrs.type || '').trim();
+  const isHomeMishpachton = typeStr.includes('משפחתון');
+
+  const rawAddress = String(attrs.address || '').trim();
+  const { streetNameHe, houseNumber } = rawAddress
+    ? splitStreetAndHouseNumber(`${rawAddress}, תל אביב - יפו`)
+    : { streetNameHe: null, houseNumber: null };
+
+  const neighborhoodRaw = String(attrs.neighborhood || '').trim();
+  const neighborhoodHe = neighborhoodRaw || null;
+
+  const rawPhone = String(attrs.phone_number || '').trim();
+  const digitsOnly = rawPhone.replace(/\D/g, '');
+  const isPersonalMobile = /^05\d/.test(digitsOnly);
+  const officialPhonePublic =
+    rawPhone &&
+    rawPhone !== '0' &&
+    rawPhone !== '00' &&
+    rawPhone !== 'אין' &&
+    !(isHomeMishpachton && isPersonalMobile)
+      ? rawPhone
+      : null;
+
+  const capNum = Number(attrs.potential_ichlus || 0);
+  const officialCapacity = Number.isFinite(capNum) && capNum > 0 ? capNum : null;
+
+  const rawMmd = String(attrs.mmd || '').trim();
+  let officialShelterStatus: 'yes' | 'no' | 'unknown' = 'unknown';
+  if (rawMmd === 'קיים' || rawMmd.startsWith('קיים מקלט')) {
+    officialShelterStatus = 'yes';
+  } else if (rawMmd === 'לא קיים' || rawMmd === 'אין') {
+    officialShelterStatus = 'no';
+  }
+
+  const externalRecordId = `TLV-624-${rawId}`;
+  return {
+    externalRecordId,
+    semel,
+    name,
+    normalizedName: normalizeDaycareName(name),
+    streetNameHe: streetNameHe ? normalizeStreetName(streetNameHe) : null,
+    houseNumberPublic: houseNumber,
+    neighborhoodHe,
+    officialPhonePublic,
+    officialCapacity,
+    officialShelterStatus,
+    provenance: {
+      sourceSystem: 'tlv_gis_624',
+      externalRecordId,
+      sourceLicense: 'TLV-OpenData',
+      rawStatusText: [typeStr, rawMmd ? `ממ"ד: ${rawMmd}` : '']
+        .filter(Boolean)
+        .join(' · '),
     },
   };
 }

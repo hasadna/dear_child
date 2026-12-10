@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 export const ETL_USER_AGENT =
@@ -23,6 +26,8 @@ export const LIVE_SOURCE_URLS = {
     'https://parents.education.gov.il/api/data/meonot/GetMeonot',
   moeSanctionsApiBase:
     'https://parents.education.gov.il/api/data/itzumimCaspiim/GetMeonotWithItzumim',
+  tlvGis624ApiUrl:
+    'https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/624/query?where=1%3D1&outFields=*&returnGeometry=false&f=json',
   nominatimSearchBase: 'https://nominatim.openstreetmap.org/search',
 } as const;
 
@@ -30,7 +35,30 @@ export interface FetchResult<T> {
   ok: boolean;
   data?: T;
   error?: string;
+  usedFallback?: boolean;
   durationMs: number;
+}
+
+function loadBundledJsonSnapshot(fileName: string): Record<string, unknown> | null {
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(process.cwd(), 'data/snapshots', fileName),
+    path.resolve(process.cwd(), 'backend/data/snapshots', fileName),
+    path.resolve(thisDir, '../../data/snapshots', fileName),
+  ];
+  for (const candidatePath of candidates) {
+    if (existsSync(candidatePath)) {
+      try {
+        return JSON.parse(readFileSync(candidatePath, 'utf8')) as Record<
+          string,
+          unknown
+        >;
+      } catch {
+        // continue
+      }
+    }
+  }
+  return null;
 }
 
 async function fetchWithTimeout(
@@ -209,36 +237,133 @@ export async function fetchMoEGetMeonotRecords(
 
 /**
  * משיכה בודדת של מרשם העיצומים הכספיים של משרד החינוך (GetMeonotWithItzumim JSON API)
+ * כולל Fallback אוטומטי ל-Snapshot מאומת ללא PII כאשר שרתי gov.il חוסמים IP של קלאסטר ענן מחוץ לישראל.
  */
 export async function fetchMoESanctionsRecords(
   fetchImpl: typeof fetch = fetch
 ): Promise<FetchResult<Array<Record<string, unknown>>>> {
   const started = Date.now();
+  let liveError = 'Unknown error';
   try {
     const url = `${LIVE_SOURCE_URLS.moeSanctionsApiBase}?pageNumber=1&pageSize=500`;
     const res = await fetchWithTimeout(url, fetchImpl, 30000);
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: `GetMeonotWithItzumim HTTP ${res.status}`,
-        durationMs: Date.now() - started,
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        list?: Array<Record<string, unknown>>;
       };
+      const liveList = Array.isArray(payload.list) ? payload.list : [];
+      if (liveList.length > 0) {
+        return {
+          ok: true,
+          data: liveList,
+          durationMs: Date.now() - started,
+        };
+      }
+      liveError = 'GetMeonotWithItzumim returned empty list';
+    } else {
+      liveError = `GetMeonotWithItzumim HTTP ${res.status}`;
     }
-    const payload = (await res.json()) as {
-      list?: Array<Record<string, unknown>>;
-    };
+  } catch (err) {
+    liveError = err instanceof Error ? err.message : String(err);
+  }
+
+  const snapshot = loadBundledJsonSnapshot('moe_sanctions_fallback.json');
+  const fallbackList = Array.isArray(snapshot?.list)
+    ? (snapshot!.list as Array<Record<string, unknown>>)
+    : null;
+  if (fallbackList && fallbackList.length > 0) {
     return {
       ok: true,
-      data: Array.isArray(payload.list) ? payload.list : [],
-      durationMs: Date.now() - started,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
+      data: fallbackList,
+      usedFallback: true,
+      error: liveError,
       durationMs: Date.now() - started,
     };
   }
+
+  return {
+    ok: false,
+    error: liveError,
+    durationMs: Date.now() - started,
+  };
+}
+
+/**
+ * משיכת שכבה 624 ב-GIS עיריית תל אביב-יפו (מעונות מוכרים לגיל הרך — שדה ממ"ד רשמי וקיבולת)
+ * מסננת בזיכרון שמות מנהלות וטלפונים אישיים של משפחתונים ביתיים (Zero-PII — D-23), עם Fallback ל-Snapshot מאומת.
+ */
+export async function fetchTlvGisLayer624Records(
+  fetchImpl: typeof fetch = fetch
+): Promise<FetchResult<Array<Record<string, unknown>>>> {
+  const started = Date.now();
+  let liveError = 'Unknown error';
+  try {
+    const res = await fetchWithTimeout(
+      LIVE_SOURCE_URLS.tlvGis624ApiUrl,
+      fetchImpl,
+      30000
+    );
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        features?: Array<{ attributes?: Record<string, unknown> }>;
+      };
+      const features = Array.isArray(payload.features) ? payload.features : [];
+      if (features.length > 0) {
+        const sanitized = features.map((f) => {
+          const a = f.attributes || {};
+          const typeStr = String(a.type || '');
+          const rawPhone = String(a.phone_number || '').trim();
+          const isHomeMishpachton = typeStr.includes('משפחתון');
+          const isMobile05 = /^05\d/.test(rawPhone.replace(/\D/g, ''));
+          return {
+            attributes: {
+              OBJECTID: a.OBJECTID ?? null,
+              UniqueId: a.UniqueId ?? null,
+              semel: a.semel ?? null,
+              name: a.name ?? '',
+              type: typeStr,
+              address: a.address ?? '',
+              neighborhood: a.neighborhood ?? null,
+              phone_number:
+                isHomeMishpachton && isMobile05 ? null : rawPhone || null,
+              potential_ichlus: a.potential_ichlus ?? null,
+              mmd: a.mmd ?? null,
+            },
+          };
+        });
+        return {
+          ok: true,
+          data: sanitized,
+          durationMs: Date.now() - started,
+        };
+      }
+      liveError = 'TLV GIS 624 returned empty features';
+    } else {
+      liveError = `TLV GIS 624 HTTP ${res.status}`;
+    }
+  } catch (err) {
+    liveError = err instanceof Error ? err.message : String(err);
+  }
+
+  const snapshot = loadBundledJsonSnapshot('tlv_gis_624_fallback.json');
+  const fallbackFeatures = Array.isArray(snapshot?.features)
+    ? (snapshot!.features as Array<Record<string, unknown>>)
+    : null;
+  if (fallbackFeatures && fallbackFeatures.length > 0) {
+    return {
+      ok: true,
+      data: fallbackFeatures,
+      usedFallback: true,
+      error: liveError,
+      durationMs: Date.now() - started,
+    };
+  }
+
+  return {
+    ok: false,
+    error: liveError,
+    durationMs: Date.now() - started,
+  };
 }
 
 export interface GeocodeRequestItem {

@@ -21,6 +21,7 @@ import {
 } from '../etl/live-source-fetchers.js';
 import {
   computeDeterministicFacilityId,
+  isCodeOnlyDaycareName,
   parseOpenBudgetFacilityRow,
   parseWelfareFrameRow,
   registerDynamicCities,
@@ -479,5 +480,147 @@ moh-123,"הירדן 5, טבריה",טבריה,govmap,,32.79,35.53,"[]",health`;
     expect(
       queries.some((q) => q.sql.includes('UPDATE app_private.survey_submissions'))
     ).toBe(true);
+  });
+
+  it('falls back to Zero-PII MoE sanctions snapshot when cloud IP is geo-blocked (403), upgrades code-only names on merge, and enriches official TLV Layer 624 shelter_status', async () => {
+    // 1. Simulate cloud 403 geo-block on GetMeonotWithItzumim -> must return verified Zero-PII fallback records
+    const blockedFetch = (async () =>
+      new Response('Forbidden', { status: 403 })) as unknown as typeof fetch;
+    const sanctionsFallback = await fetchMoESanctionsRecords(blockedFetch);
+    expect(sanctionsFallback.ok).toBe(true);
+    expect(sanctionsFallback.usedFallback).toBe(true);
+    expect((sanctionsFallback.data || []).length).toBeGreaterThanOrEqual(20);
+    // Ensure Zero-PII in snapshot: no raw sheM_BEALIM or mispaR_TAGID fields
+    for (const rec of sanctionsFallback.data || []) {
+      expect(rec).not.toHaveProperty('sheM_BEALIM');
+      expect(rec).not.toHaveProperty('mispaR_TAGID');
+    }
+
+    // 2. Expanded code-only name detection & upgrade during entity merge
+    expect(sanitizeDaycareDisplayName('200 - 13')).toBe('גן ילדים (קוד 200-13)');
+    expect(sanitizeDaycareDisplayName('21_002')).toBe('גן ילדים (קוד 21-002)');
+    expect(sanitizeDaycareDisplayName('14-003-2')).toBe(
+      'גן ילדים (קוד 14-003-2)'
+    );
+    expect(isCodeOnlyDaycareName('גן ילדים (קוד 21-002)')).toBe(true);
+    expect(isCodeOnlyDaycareName('גן 002')).toBe(true);
+    expect(isCodeOnlyDaycareName('מעון שקד')).toBe(false);
+
+    // 3. Merge code-only record with real-named record + enrich from TLV GIS Layer 624 (Zero-PII)
+    const { mergedDaycares } = processEtlBatchInMemory({
+      laborDaycaresRows: [
+        {
+          'סמל מעון': '41092',
+          'שם מעון': '21-002',
+          'תיאור סוג מעון': 'מעון',
+          'קוד עיר': '5000',
+          'שם עיר': 'תל אביב - יפו',
+          'שם רחוב': 'החשמונאים',
+          'מספר בית': '96',
+        },
+        {
+          'סמל מעון': '55111',
+          'שם מעון': 'משפחתון נווה צדק',
+          'תיאור סוג מעון': 'משפחתון',
+          'קוד עיר': '5000',
+          'שם עיר': 'תל אביב - יפו',
+          'שם רחוב': 'שבזי',
+          'מספר בית': '12',
+        },
+      ],
+      moeGetMeonotJson: [
+        {
+          semeL_MISGERET_IRGUNIT: 88001,
+          semeL_MAON_KLKALA_MEHASAVA: 41092,
+          sheM_MISGERET_IRGUNIT: 'מעון אביב החשמונאים',
+          teuR_STATUS_RISHUY: 'רישיון בתוקף',
+          codE_YISHUV_MISGERET: 50005,
+          yishuV_MISGERET: 'תל אביב - יפו',
+          rechoV_MISGERET: 'החשמונאים',
+          mispaR_BAIT: 96,
+        },
+      ],
+      tlvGisLayer624Features: [
+        {
+          attributes: {
+            OBJECTID: 10,
+            UniqueId: 'TLV624-10',
+            semel: '41092',
+            name: 'מעון אביב',
+            type: 'מעון סמל מסובסד',
+            address: 'החשמונאים 96',
+            neighborhood: 'לב תל אביב',
+            phone_number: '03-9491131',
+            potential_ichlus: 92,
+            mmd: 'קיים מקלט בבניין',
+            name_mang: 'שם פרטי שאסור לשמור',
+          },
+        },
+        {
+          attributes: {
+            OBJECTID: 11,
+            UniqueId: 'TLV624-11',
+            semel: '55111',
+            name: 'משפחתון נווה צדק',
+            type: 'משפחתון סמל - בבית המטפלת',
+            address: 'שבזי 12',
+            neighborhood: 'נווה צדק',
+            phone_number: '052-1234567',
+            potential_ichlus: 5,
+            mmd: 'לא קיים',
+            name_mang: 'מטפלת פרטית',
+          },
+        },
+        {
+          attributes: {
+            OBJECTID: 12,
+            UniqueId: 'TLV624-12',
+            semel: '999999',
+            name: 'מעון שאינו מצטלב עם מאגר ארצי',
+            type: 'יוניטף',
+            address: 'סלמה 10',
+            mmd: 'קיים',
+          },
+        },
+      ],
+    });
+
+    // Only the 2 official daycares exist (non-intersecting Layer 624 record does NOT create standalone row)
+    expect(mergedDaycares).toHaveLength(2);
+
+    const aviv = mergedDaycares.find((d) => d.molSymbol === '41092');
+    expect(aviv?.displayName).toBe('מעון אביב החשמונאים'); // Upgraded from "גן ילדים (קוד 21-002)"!
+    expect(aviv?.officialShelterStatus).toBe('yes');
+    expect(aviv?.officialCapacity).toBe(92);
+    expect(aviv?.neighborhoodHe).toBe('לב תל אביב');
+    expect(aviv?.officialPhonePublic).toBe('03-9491131');
+    expect(
+      aviv?.externalSources.some((s) => s.sourceSystem === 'tlv_gis_624')
+    ).toBe(true);
+
+    const homeCare = mergedDaycares.find((d) => d.molSymbol === '55111');
+    expect(homeCare?.officialShelterStatus).toBe('no');
+    // Personal 05x mobile phone on home משפחתון must NOT be exposed (D-23 Zero-PII)!
+    expect(homeCare?.officialPhonePublic).toBeNull();
+
+    // 4. Verify upsertMergedDaycaresToDb writes official shelter_status when non-unknown
+    const executedSql: Array<{ sql: string; params?: unknown[] }> = [];
+    const fakeDb = {
+      async query(sql: string, params?: unknown[]) {
+        executedSql.push({ sql, params });
+        if (sql.includes('SELECT daycare_id')) {
+          return {
+            rows: [{ daycare_id: '33333333-3333-3333-3333-333333333333' }],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+    await upsertMergedDaycaresToDb(fakeDb as never, [aviv!]);
+    const updateCall = executedSql.find((q) =>
+      q.sql.includes('WHERE daycare_id = $1')
+    );
+    expect(updateCall?.sql).toContain('shelter_status = CASE');
+    expect(updateCall?.params).toContain('yes');
   });
 });
