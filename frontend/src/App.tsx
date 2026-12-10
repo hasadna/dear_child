@@ -635,6 +635,53 @@ const DearChildWorkspace: React.FC = () => {
     handleClearAddressPin();
   };
 
+  // לחיצה על הלוגו "ילדי היקר": חזרה מלאה למסך הפתיחה (מבט ארצי, ללא פילטרים/שמורים/מודאלים פתוחים)
+  const handleResetToHome = () => {
+    setFilters({
+      searchTerm: '',
+      ageGroups: [],
+      licensing: [],
+      subsidy: [],
+      features: [],
+      priceMin: null,
+      priceMax: null,
+      hasPriceOnly: false,
+    });
+    setSavedOnly(false);
+    setAddressPin(null);
+    setAddressRadiusMeters(1000);
+    setSelectedId(null);
+    setHoveredId(null);
+    setSortMode('name_asc');
+    setColorMode('relative_price');
+    setMobilePane('split');
+    closeProfileModal();
+    setCompareOpen(false);
+    setReportModalState({ open: false, daycare: null, withdrawMode: false });
+    setCorrectionDaycare(null);
+    setOnboardingOpen(false);
+    setParentGuideOpen(false);
+    setTermsOpen(false);
+    setApiMcpOpen(false);
+    setFeedbackOpen(false);
+    setAdminOpen(false);
+    setFlyToTarget({
+      lat: 31.5,
+      lon: 34.95,
+      bounds: [
+        [29.49, 34.26],
+        [33.34, 35.89],
+      ],
+    });
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname
+      );
+    }
+  };
+
   const handleAddressRadiusChange = (nextRadiusMeters: number) => {
     setAddressRadiusMeters(nextRadiusMeters);
     if (addressPin) {
@@ -733,6 +780,7 @@ const DearChildWorkspace: React.FC = () => {
   return (
     <div className="app-root">
       <AppHeader
+        onResetToHome={handleResetToHome}
         onOpenReportModal={() =>
           setReportModalState({
             open: true,

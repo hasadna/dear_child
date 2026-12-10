@@ -4,6 +4,7 @@ import { useModalDismiss } from './useModalDismiss';
 export type MapColorMode = 'relative_price' | 'supervision_status' | 'reports_count';
 
 interface AppHeaderProps {
+  onResetToHome?: () => void;
   onOpenReportModal: () => void;
   onOpenOnboardingModal: () => void;
   onOpenParentGuideModal: () => void;
@@ -21,6 +22,7 @@ interface AppHeaderProps {
  * - תפריט נשלף משודרג עם רקע Backdrop, סגירה ב-Esc/לחיצה בחוץ וחלוקה לוגית לקבוצות.
  */
 export const AppHeader: React.FC<AppHeaderProps> = ({
+  onResetToHome,
   onOpenReportModal,
   onOpenOnboardingModal,
   onOpenParentGuideModal,
@@ -112,11 +114,25 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             className="brand-area"
             role="button"
             tabIndex={0}
-            onClick={onOpenOnboardingModal}
+            aria-label="חזרה למסך הבית ואיפוס סינונים"
+            title="חזרה למסך הבית (מבט ארצי ללא סינון)"
+            onClick={() => {
+              setMenuActive(false);
+              if (onResetToHome) {
+                onResetToHome();
+              } else {
+                onOpenOnboardingModal();
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onOpenOnboardingModal();
+                setMenuActive(false);
+                if (onResetToHome) {
+                  onResetToHome();
+                } else {
+                  onOpenOnboardingModal();
+                }
               }
             }}
           >

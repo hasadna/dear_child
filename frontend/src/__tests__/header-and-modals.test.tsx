@@ -16,8 +16,10 @@ describe('AppHeader, Slide-Down Menu Drawer & Info Modals', () => {
     const onOpenTerms = vi.fn();
     const onOpenApiMcp = vi.fn();
 
+    const onResetToHome = vi.fn();
     render(
       <AppHeader
+        onResetToHome={onResetToHome}
         onOpenReportModal={onOpenReport}
         onOpenOnboardingModal={onOpenOnboarding}
         onOpenParentGuideModal={onOpenGuide}
@@ -25,6 +27,10 @@ describe('AppHeader, Slide-Down Menu Drawer & Info Modals', () => {
         onOpenApiMcpModal={onOpenApiMcp}
       />
     );
+
+    // Clicking the brand logo triggers reset to initial home screen
+    fireEvent.click(screen.getByRole('button', { name: /חזרה למסך הבית/ }));
+    expect(onResetToHome).toHaveBeenCalledTimes(1);
 
     // Prominent CTA in header
     const ctaBtn = screen.getByRole('button', { name: /הוספת מחיר גן/ });
