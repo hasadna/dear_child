@@ -149,7 +149,13 @@ describe('DaycareProfileModal, ParentReportWizardModal & CorrectionRequestModal'
     expect(screen.queryByText(/IQR/)).not.toBeInTheDocument();
     expect(screen.queryByText(/N=12/)).not.toBeInTheDocument();
     expect(screen.getByText(/12 גנים/)).toBeInTheDocument();
-    expect(screen.getByText('יקר ב-₪200 (+3.6%)')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_, el) =>
+          Boolean(el?.classList.contains('bm-diff-badge')) &&
+          el?.textContent === 'יקר ב-₪200 (+3.6%)'
+      )
+    ).toBeInTheDocument();
 
     // Regulatory context hidden behind toggle until clicked (includes corp id, last checked & sources)
     expect(

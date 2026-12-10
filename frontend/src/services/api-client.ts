@@ -307,14 +307,18 @@ export function filterDaycaresClientSide(
 
     const hasMin = filters.priceMin !== null && filters.priceMin !== undefined;
     const hasMax = filters.priceMax !== null && filters.priceMax !== undefined;
-    if (filters.hasPriceOnly || hasMin || hasMax) {
-      if (item.display_mode === 'no_price' || item.headline_price_nis === null) {
+    const hasReportedPrice =
+      item.display_mode !== 'no_price' && item.headline_price_nis !== null;
+
+    if (filters.hasPriceOnly && !hasReportedPrice) {
+      return false;
+    }
+    if ((hasMin || hasMax) && hasReportedPrice) {
+      const price = item.headline_price_nis as number;
+      if (hasMin && price < (filters.priceMin as number)) {
         return false;
       }
-      if (hasMin && item.headline_price_nis < (filters.priceMin as number)) {
-        return false;
-      }
-      if (hasMax && item.headline_price_nis > (filters.priceMax as number)) {
+      if (hasMax && price > (filters.priceMax as number)) {
         return false;
       }
     }
@@ -508,10 +512,24 @@ function formatAgeGroupsLabel(ageGroups: string[]): string {
 export function formatDaycareDisplayName(rawName: string): string {
   const trimmed = rawName.trim();
   if (!trimmed) return 'מסגרת חינוך';
-  if (/^\d{1,4}-\d{1,4}$/.test(trimmed)) {
-    return `גן ילדים (קוד ${trimmed})`;
+  if (/^\d{1,5}(?:(?:\s*[-_/]\s*|\s+)\d{1,5})+$/.test(trimmed)) {
+    const normalizedCode = trimmed.replace(/(?:\s*[-_/]\s*|\s+)/g, '-');
+    return `גן ילדים (קוד ${normalizedCode})`;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return `גן ${trimmed}`;
   }
   return trimmed;
+}
+
+function isCodeLikeDisplayName(name: string): boolean {
+  const trimmed = (name || '').trim();
+  if (!trimmed || trimmed === 'מסגרת חינוך') return true;
+  if (/^(?:גן ילדים|מעון יום|משפחתון מפוקח)\s*\(קוד\s+[^)]+\)$/.test(trimmed)) {
+    return true;
+  }
+  if (/^גן\s+\d+$/.test(trimmed)) return true;
+  return false;
 }
 
 function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDto {
@@ -1093,6 +1111,16 @@ export function decodeCompactUuid(raw: string): string {
 
 const HEBREW_NAME_COLLATOR = new Intl.Collator('he', { numeric: true });
 
+function compareDefaultDaycareOrder(
+  a: DaycareDetailDto,
+  b: DaycareDetailDto
+): number {
+  const ac = isCodeLikeDisplayName(a.name) ? 1 : 0;
+  const bc = isCodeLikeDisplayName(b.name) ? 1 : 0;
+  if (ac !== bc) return ac - bc;
+  return HEBREW_NAME_COLLATOR.compare(a.name, b.name);
+}
+
 export function decodeCompactMapPins(
   compact: CompactMapPinsWirePayload
 ): DaycareDetailDto[] {
@@ -1261,11 +1289,12 @@ export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
 
     if (res.ok) {
       const data = await res.json();
+      invalidateDaycareDetailsCache();
       if (data?.compact && Array.isArray(data.compact.rows)) {
         const mapped = decodeCompactMapPins(
           data.compact as CompactMapPinsWirePayload
         );
-        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
+        mapped.sort(compareDefaultDaycareOrder);
         inMemoryDaycares = mapped;
         return mapped;
       }
@@ -1273,7 +1302,7 @@ export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
         const mapped = (data.pins as Record<string, unknown>[]).map(
           normalizeBackendMapPin
         );
-        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
+        mapped.sort(compareDefaultDaycareOrder);
         inMemoryDaycares = mapped;
         return mapped;
       }
@@ -1281,7 +1310,7 @@ export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
         const mapped = (data.items as Record<string, unknown>[]).map(
           normalizeBackendListItem
         );
-        mapped.sort((a, b) => HEBREW_NAME_COLLATOR.compare(a.name, b.name));
+        mapped.sort(compareDefaultDaycareOrder);
         inMemoryDaycares = structuredClone(mapped);
         return mapped;
       }
@@ -1292,10 +1321,22 @@ export async function fetchDaycaresList(): Promise<DaycareDetailDto[]> {
   return [...inMemoryDaycares];
 }
 
-/**
- * שליפת פרופיל מלא של גן לפי מזהה (5 בלוקים מלאים מ-GET /api/v1/daycares/:id)
- */
-export async function fetchDaycareDetails(
+const DETAILS_PREFETCH_TTL_MS = 45_000;
+const DETAILS_PREFETCH_MAX_ENTRIES = 40;
+const daycareDetailsCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<DaycareDetailDto | null> }
+>();
+
+export function invalidateDaycareDetailsCache(daycareId?: string): void {
+  if (daycareId) {
+    daycareDetailsCache.delete(daycareId);
+  } else {
+    daycareDetailsCache.clear();
+  }
+}
+
+async function fetchDaycareDetailsUncached(
   daycareId: string
 ): Promise<DaycareDetailDto | null> {
   try {
@@ -1309,9 +1350,42 @@ export async function fetchDaycareDetails(
       }
     }
   } catch {
-    // שימוש במאגר המקומי
+    // Fallback to in-memory
   }
   return inMemoryDaycares.find((d) => d.id === daycareId) || null;
+}
+
+/**
+ * שליפת פרופיל מלא של גן לפי מזהה (כולל מטמון LRU קצר-מועד עבור Hover Prefetch לפתיחה ב-0ms)
+ */
+export async function fetchDaycareDetails(
+  daycareId: string,
+  options?: { bypassCache?: boolean }
+): Promise<DaycareDetailDto | null> {
+  if (options?.bypassCache) {
+    daycareDetailsCache.delete(daycareId);
+    return fetchDaycareDetailsUncached(daycareId);
+  }
+  const now = Date.now();
+  const cached = daycareDetailsCache.get(daycareId);
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
+  }
+  if (daycareDetailsCache.size >= DETAILS_PREFETCH_MAX_ENTRIES) {
+    const oldestKey = daycareDetailsCache.keys().next().value;
+    if (oldestKey) daycareDetailsCache.delete(oldestKey);
+  }
+  const promise = fetchDaycareDetailsUncached(daycareId);
+  daycareDetailsCache.set(daycareId, {
+    expiresAt: now + DETAILS_PREFETCH_TTL_MS,
+    promise,
+  });
+  return promise;
+}
+
+export function prefetchDaycareDetails(daycareId: string): void {
+  if (!daycareId) return;
+  void fetchDaycareDetails(daycareId);
 }
 
 /**
@@ -1552,7 +1626,9 @@ export async function submitParentReport(
       }
 
       if (allSucceeded) {
-        const refreshed = await fetchDaycareDetails(payload.daycare_id);
+        const refreshed = await fetchDaycareDetails(payload.daycare_id, {
+          bypassCache: true,
+        });
         return {
           status: 'accepted',
           confirmation_message_he:
@@ -1689,7 +1765,9 @@ export async function withdrawParentReport(payload: {
       });
       if (res.ok) {
         const data = await res.json();
-        const refreshed = await fetchDaycareDetails(payload.daycare_id);
+        const refreshed = await fetchDaycareDetails(payload.daycare_id, {
+          bypassCache: true,
+        });
         return {
           status: 'accepted',
           confirmation_message_he:

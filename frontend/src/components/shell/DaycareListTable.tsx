@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DaycareDetailDto } from '../../services/api-client';
 import {
+  computeDistanceMeters,
+  DaycareSortMode,
+  formatDistanceAndWalkHe,
+  GeoReferencePoint,
+  sortDaycares,
+} from '../../utils/discovery-helpers';
+import { HeartIcon } from './HeartIcon';
+import {
   formatHebrewYearShort,
   getActiveSchoolYear,
 } from '../../utils/school-years';
@@ -9,9 +17,22 @@ interface DaycareListTableProps {
   items: DaycareDetailDto[];
   isLoading?: boolean;
   isPreSorted?: boolean;
+  visibilityKey?: string;
   selectedId: string | null;
   hoveredId: string | null;
   cityMedianPriceNis: number | null;
+  sortMode?: DaycareSortMode;
+  onSortModeChange?: (mode: DaycareSortMode) => void;
+  referencePoint?: GeoReferencePoint | null;
+  savedIds?: string[];
+  onToggleSaveId?: (id: string) => void;
+  hasActiveFilters?: boolean;
+  hasPriceOnlyFilter?: boolean;
+  activeRadiusMeters?: number | null;
+  onExpandRadius?: (nextMeters: number) => void;
+  onDisablePriceOnlyFilter?: () => void;
+  onResetAllFilters?: () => void;
+  onPrefetchDaycare?: (id: string) => void;
   onSelectId: (id: string | null) => void;
   onHoverId: (id: string | null) => void;
   onOpenFullProfile: (daycare: DaycareDetailDto) => void;
@@ -113,30 +134,54 @@ function formatCompactPriceCell(item: DaycareDetailDto): {
  * מסונכרנת דו-כיוונית עם סיכות המפה (Hover & Click) ופותחת ישירות בלחיצה אחת את כרטיס הגן המלא.
  * (קוד הכרטיס הנפתח הקודם נשמר ב-LegacyInlineDaycareCard.tsx ללא עלות זמן ריצה.)
  */
-const HEBREW_COLLATOR = new Intl.Collator('he', { numeric: true });
-
 export const DaycareListTable: React.FC<DaycareListTableProps> = ({
   items,
   isLoading = false,
   isPreSorted = false,
+  visibilityKey,
   selectedId,
   hoveredId,
   cityMedianPriceNis,
+  sortMode = 'name_asc',
+  onSortModeChange,
+  referencePoint = null,
+  savedIds = [],
+  onToggleSaveId,
+  hasActiveFilters = false,
+  hasPriceOnlyFilter = false,
+  activeRadiusMeters = null,
+  onExpandRadius,
+  onDisablePriceOnlyFilter,
+  onResetAllFilters,
+  onPrefetchDaycare,
   onSelectId,
   onHoverId,
   onOpenFullProfile,
   onExportExcel,
 }) => {
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pageSize, setPageSize] = useState<10 | 20 | 50 | 100>(50);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [internalSortMode, setInternalSortMode] =
+    useState<DaycareSortMode>(sortMode);
+
+  useEffect(() => {
+    setInternalSortMode(sortMode);
+  }, [sortMode]);
+
+  const effectiveSortMode = onSortModeChange ? sortMode : internalSortMode;
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
   const sortedItems = useMemo(
     () =>
-      isPreSorted
-        ? items
-        : [...items].sort((a, b) => HEBREW_COLLATOR.compare(a.name, b.name)),
-    [items, isPreSorted]
+      sortDaycares(
+        items,
+        effectiveSortMode,
+        referencePoint,
+        isPreSorted && effectiveSortMode === 'name_asc'
+      ),
+    [items, effectiveSortMode, referencePoint, isPreSorted]
   );
 
   const MOBILE_BATCH_SIZE = 50;
@@ -185,6 +230,49 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
       setCurrentPage(1);
     }
   }, [currentPage, totalPages]);
+
+  // סנכרון דו-כיווני מפה -> רשימה: כשבוחרים גן מהמפה (או עוברים במובייל ממפה לרשימה/משולב), קופצים לעמוד/מקטע שלו וגוללים אליו
+  useEffect(() => {
+    if (!selectedId) return;
+    if (isMobileViewport && visibilityKey === 'map') return;
+    const idx = sortedItems.findIndex((item) => item.id === selectedId);
+    if (idx < 0) return;
+
+    if (isMobileViewport) {
+      if (idx >= mobileVisibleCount) {
+        setMobileVisibleCount(
+          Math.min(sortedItems.length, Math.max(idx + 10, MOBILE_BATCH_SIZE))
+        );
+      }
+    } else {
+      const targetPage = Math.floor(idx / pageSize) + 1;
+      if (targetPage !== currentPage) {
+        setCurrentPage(targetPage);
+      }
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(selectedId)
+          : selectedId;
+      const row = tableContainerRef.current?.querySelector(
+        `tr[data-daycare-id="${escaped}"]`
+      );
+      if (row && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    selectedId,
+    sortedItems,
+    isMobileViewport,
+    visibilityKey,
+    pageSize,
+    currentPage,
+    mobileVisibleCount,
+  ]);
 
   // קפיצה אוטומטית לעמוד / טווח של הגן שנבחר על המפה + גלילה אליו
   useEffect(() => {
@@ -238,20 +326,51 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
             </strong>
           </span>
         </div>
-        <button
-          type="button"
-          className="export-btn"
-          onClick={onExportExcel}
-          aria-label="ייצוא תוצאות החיפוש לקובץ אקסל"
-        >
-          📥 ייצוא לאקסל
-        </button>
+        <div className="area-summary-right-controls">
+          <label className="table-sort-select-wrap">
+            <span className="table-sort-icon" aria-hidden="true">
+              ⇅
+            </span>
+            <select
+              className="table-sort-select"
+              aria-label="מיון רשימת המסגרות"
+              value={effectiveSortMode}
+              onChange={(e) => {
+                const next = e.target.value as DaycareSortMode;
+                setInternalSortMode(next);
+                onSortModeChange?.(next);
+                setCurrentPage(1);
+              }}
+            >
+              {referencePoint && (
+                <option value="distance_asc">הכי קרוב למיקום</option>
+              )}
+              <option value="name_asc">שם הגן (א׳–ת׳)</option>
+              <option value="price_asc">מחיר: מהנמוך לגבוה</option>
+              <option value="price_desc">מחיר: מהגבוה לנמוך</option>
+              <option value="reports_desc">הכי הרבה דיווחים</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={onExportExcel}
+            aria-label="ייצוא תוצאות החיפוש לקובץ אקסל"
+          >
+            📥 ייצוא לאקסל
+          </button>
+        </div>
       </div>
 
       <div
         className="app-table-scroll"
         ref={tableContainerRef}
         onScroll={handleTableScroll}
+        onTouchStart={() => {
+          if (document.activeElement instanceof HTMLInputElement) {
+            document.activeElement.blur();
+          }
+        }}
       >
         <table className="app-table" aria-label="רשימת מעונות וגני ילדים">
           <thead>
@@ -314,17 +433,94 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
               </>
             ) : visibleItems.length === 0 ? (
               <tr className="list-empty-row">
-                <td colSpan={4}>לא נמצאו מסגרות תואמות לסינון הנוכחי.</td>
+                <td colSpan={4}>
+                  <div className="zero-results-recovery">
+                    <p className="zero-results-title">
+                      לא נמצאו מסגרות תואמות לסינון הנוכחי.
+                    </p>
+                    {(activeRadiusMeters ||
+                      hasPriceOnlyFilter ||
+                      hasActiveFilters) && (
+                      <div className="zero-results-actions">
+                        {activeRadiusMeters &&
+                          activeRadiusMeters < 5000 &&
+                          onExpandRadius && (
+                            <button
+                              type="button"
+                              className="zero-recovery-btn primary"
+                              onClick={() =>
+                                onExpandRadius(
+                                  activeRadiusMeters < 1000
+                                    ? 1000
+                                    : activeRadiusMeters < 2000
+                                      ? 2000
+                                      : 5000
+                                )
+                              }
+                            >
+                              {`הרחבת רדיוס ל-${
+                                activeRadiusMeters < 1000
+                                  ? '1 ק״מ'
+                                  : activeRadiusMeters < 2000
+                                    ? '2 ק״מ'
+                                    : '5 ק״מ'
+                              }`}
+                            </button>
+                          )}
+                        {hasPriceOnlyFilter && onDisablePriceOnlyFilter && (
+                          <button
+                            type="button"
+                            className="zero-recovery-btn primary"
+                            onClick={onDisablePriceOnlyFilter}
+                          >
+                            הצג גם גנים ללא דיווח מחיר
+                          </button>
+                        )}
+                        {hasActiveFilters && onResetAllFilters && (
+                          <button
+                            type="button"
+                            className="zero-recovery-btn"
+                            onClick={onResetAllFilters}
+                          >
+                            איפוס כל הסינונים
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </td>
               </tr>
             ) : (
               visibleItems.map((item) => {
               const isSelected = selectedId === item.id;
               const isHovered = hoveredId === item.id;
+              const isSaved = savedSet.has(item.id);
               const compactAge = formatCompactAgeRange(
                 item.target_age_groups,
                 item.age_group_label_he
               );
               const priceCell = formatCompactPriceCell(item);
+              const distanceBadge = referencePoint
+                ? formatDistanceAndWalkHe(
+                    computeDistanceMeters(
+                      referencePoint.lat,
+                      referencePoint.lon,
+                      item.lat,
+                      item.lon
+                    )
+                  )
+                : null;
+              const relativeDiffPct =
+                !item.is_subsidized &&
+                item.headline_price_nis !== null &&
+                cityMedianPriceNis !== null &&
+                cityMedianPriceNis > 0
+                  ? Math.round(
+                      ((item.headline_price_nis - cityMedianPriceNis) /
+                        cityMedianPriceNis) *
+                        100
+                    )
+                  : null;
 
               return (
                 <tr
@@ -333,37 +529,84 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
                   className={`item-row ${isSelected ? 'active' : ''} ${
                     isHovered ? 'hovered' : ''
                   }`}
-                  onMouseEnter={() => onHoverId(item.id)}
-                  onMouseLeave={() => onHoverId(null)}
+                  onMouseEnter={() => {
+                    onHoverId(item.id);
+                    if (onPrefetchDaycare) {
+                      if (prefetchTimerRef.current) {
+                        clearTimeout(prefetchTimerRef.current);
+                      }
+                      prefetchTimerRef.current = setTimeout(() => {
+                        onPrefetchDaycare(item.id);
+                      }, 120);
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    onHoverId(null);
+                    if (prefetchTimerRef.current) {
+                      clearTimeout(prefetchTimerRef.current);
+                      prefetchTimerRef.current = null;
+                    }
+                  }}
+                  onTouchStart={() => onPrefetchDaycare?.(item.id)}
                   onClick={() => {
                     onSelectId(item.id);
                     onOpenFullProfile(item);
                   }}
                 >
                   <td>
-                    <div className="table-name-row">
-                      <strong>{item.name}</strong>
-                      {item.is_subsidized && (
-                        <span
-                          className="subsidized-inline-tag"
-                          title="מסגרת מסובסדת (סמל / רשות)"
-                        >
-                          מסובסד
-                        </span>
-                      )}
-                      {item.has_official_sanction && (
-                        <span
-                          className="sanction-inline-tag"
-                          title={
-                            item.official_sanction_text ||
-                            'קיים עיצום כספי רשמי במרשם משרד החינוך'
+                    <div className="table-daycare-cell-layout">
+                      {onToggleSaveId && (
+                        <button
+                          type="button"
+                          className={`row-save-heart-btn ${isSaved ? 'saved' : ''}`}
+                          aria-label={
+                            isSaved
+                              ? `הסרה מהמועדפים: ${item.name}`
+                              : `שמירה במועדפים: ${item.name}`
                           }
+                          aria-pressed={isSaved}
+                          title={isSaved ? 'הסרה מהמועדפים' : 'שמירה במועדפים'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSaveId(item.id);
+                          }}
                         >
-                          ⚠️ עיצום כספי
-                        </span>
+                          <HeartIcon filled={isSaved} size={15} />
+                        </button>
                       )}
+                      <div className="table-daycare-text-col">
+                        <div className="table-name-row">
+                          <strong>{item.name}</strong>
+                          {item.is_subsidized && (
+                            <span
+                              className="subsidized-inline-tag"
+                              title="מסגרת מסובסדת (סמל / רשות)"
+                            >
+                              מסובסד
+                            </span>
+                          )}
+                          {item.has_official_sanction && (
+                            <span
+                              className="sanction-inline-tag"
+                              title={
+                                item.official_sanction_text ||
+                                'קיים עיצום כספי רשמי במרשם משרד החינוך'
+                              }
+                            >
+                              ⚠️ עיצום כספי
+                            </span>
+                          )}
+                        </div>
+                        <div className="table-sub-address">{item.address}</div>
+                        {distanceBadge && (
+                          <div className="table-distance-row">
+                            <span className="table-distance-chip">
+                              📍 {distanceBadge}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="table-sub-address">{item.address}</div>
                   </td>
                   <td>
                     <span
@@ -384,6 +627,18 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
                         {priceCell.secondary}
                       </div>
                     )}
+                    {relativeDiffPct !== null &&
+                      Math.abs(relativeDiffPct) >= 5 && (
+                        <div
+                          className={`compact-price-rel-tag ${
+                            relativeDiffPct < 0 ? 'cheaper' : 'pricier'
+                          }`}
+                        >
+                          {relativeDiffPct < 0
+                            ? `↓ ${Math.abs(relativeDiffPct)}% מתחת לחציון`
+                            : `↑ +${relativeDiffPct}% מעל החציון`}
+                        </div>
+                      )}
                   </td>
                   <td>
                     <span

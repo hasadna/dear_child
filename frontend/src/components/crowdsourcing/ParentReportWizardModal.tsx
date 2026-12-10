@@ -580,23 +580,57 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
           </button>
         </div>
 
-        {/* מסך סיום אחיד */}
+        {/* מסך סיום אחיד + השוואה מיידית לחציון ושיתוף לקבוצת הורים */}
         {resultMessageHe ? (
           <div className="wizard-confirmation-screen">
             <div className="confirmation-check-circle">✓</div>
             <h2 id="wizard-modal-title">הפעולה הושלמה בהצלחה!</h2>
             <p className="confirmation-body-text">{resultMessageHe}</p>
+            {!withdrawMode &&
+              items[0]?.monthly_price_str &&
+              Number(items[0].monthly_price_str) > 0 &&
+              cityMedianPriceNis > 0 && (
+                <div className="confirmation-benchmark-card">
+                  <strong>📊 השוואה מהירה לאזור:</strong> המחיר שדיווחתם (₪
+                  {Number(items[0].monthly_price_str).toLocaleString()}) לעומת
+                  חציון האזור (₪{cityMedianPriceNis.toLocaleString()}).
+                </div>
+              )}
             <div className="privacy-assurance-pill">
               🔒 הפרטיות שלך נשמרה: לא שמרנו את כתובת המייל או שמך, והדיווח אינו
               ניתן לקישור אל דיווחים אחרים שלך.
             </div>
-            <button
-              type="button"
-              className="wizard-primary-btn"
-              onClick={onClose}
-            >
-              חזרה למפה ולנתוני הגן המעודכנים
-            </button>
+            <div className="confirmation-actions-row">
+              {!withdrawMode && selectedDaycare && (
+                <button
+                  type="button"
+                  className="wizard-secondary-btn"
+                  onClick={() => {
+                    const shareUrl = `${window.location.origin}/?daycare=${encodeURIComponent(selectedDaycare.id)}`;
+                    if (navigator.share) {
+                      void navigator
+                        .share({
+                          title: 'ילדי היקר — שקיפות מחירים בגני ילדים',
+                          text: 'דיווחתי עכשיו באנונימיות ב"ילדי היקר" — בואו נוסיף את הגנים בשכונה!',
+                          url: shareUrl,
+                        })
+                        .catch(() => {});
+                    } else {
+                      void navigator.clipboard?.writeText(shareUrl);
+                    }
+                  }}
+                >
+                  🔗 הזמינו הורים נוספים מהגן/השכונה
+                </button>
+              )}
+              <button
+                type="button"
+                className="wizard-primary-btn"
+                onClick={onClose}
+              >
+                חזרה למפה ולנתוני הגן המעודכנים
+              </button>
+            </div>
           </div>
         ) : withdrawMode ? (
           /* מסלול ביטול דיווח עצמי */
@@ -650,7 +684,14 @@ export const ParentReportWizardModal: React.FC<ParentReportWizardModalProps> = (
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
-                  <div className="daycare-picker-list">
+                  <div
+                    className="daycare-picker-list"
+                    onTouchMove={() => {
+                      if (document.activeElement instanceof HTMLInputElement) {
+                        document.activeElement.blur();
+                      }
+                    }}
+                  >
                     {visibleDaycares.map((d) => (
                       <div
                         key={d.id}

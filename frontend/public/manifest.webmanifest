@@ -1,0 +1,21 @@
+{
+  "name": "ילדי היקר — שקיפות מחירים ופיקוח במעונות וגני ילדים",
+  "short_name": "ילדי היקר",
+  "description": "השוואת מחירים שקופה ומנורמלת ומיפוי סטטוס רישוי ופיקוח של מעונות וגני ילדים בגילאי לידה עד 6 בישראל.",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f8fa",
+  "theme_color": "#053856",
+  "icons": [
+    {
+      "src": "/icons/logo-header.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

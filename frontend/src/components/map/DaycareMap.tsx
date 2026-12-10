@@ -2,9 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import Supercluster from 'supercluster';
 import { MapColorMode } from '../shell/AppHeader';
+import { HEART_ICON_INLINE_SVG_HTML, HeartIcon } from '../shell/HeartIcon';
 import { DaycareDetailDto } from '../../services/api-client';
+import {
+  computeDistanceMeters,
+  formatDistanceAndWalkHe,
+} from '../../utils/discovery-helpers';
 import { formatCompactAgeRange } from '../shell/DaycareListTable';
 import { useModalDismiss } from '../shell/useModalDismiss';
+import {
+  buildSpotGroupFeatures,
+  computeMedianNumbers,
+  PointProps,
+} from './spot-grouping';
 
 export type BaseMapStyleId =
   | 'osm_standard'
@@ -137,6 +147,10 @@ interface DaycareMapProps {
   items: DaycareDetailDto[];
   selectedId: string | null;
   hoveredId: string | null;
+  visitedIds?: string[];
+  savedIds?: string[];
+  onToggleSaveId?: (id: string) => void;
+  isMobileFullMap?: boolean;
   colorMode: MapColorMode;
   cityMedianPriceNis: number;
   flyToTarget: MapFlyToTarget | null;
@@ -144,16 +158,13 @@ interface DaycareMapProps {
   addressRadiusMeters?: number;
   onViewportBoundsChange?: (bounds: MapViewportBounds) => void;
   onClearAddressPin?: () => void;
+  onRequestUserLocation?: () => void;
+  isLocatingUser?: boolean;
+  locationNoticeHe?: string | null;
+  onPrefetchDaycare?: (id: string) => void;
   onSelectDaycare: (daycare: DaycareDetailDto | null) => void;
   onOpenFullProfile: (daycare: DaycareDetailDto) => void;
   onReportPriceForDaycare: (daycare: DaycareDetailDto) => void;
-}
-
-interface PointProps {
-  daycareIds: string[];
-  count: number;
-  price: number | null;
-  prices: number[];
 }
 
 interface ClusterProps {
@@ -161,13 +172,24 @@ interface ClusterProps {
   totalDaycares: number;
 }
 
-function computeMedian(values: number[]): number | null {
-  if (!values || values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[mid]
-    : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+function createSuperclusterFromFeatures(
+  features: GeoJSON.Feature<GeoJSON.Point, PointProps>[]
+): Supercluster<PointProps, ClusterProps> {
+  const index = new Supercluster<PointProps, ClusterProps>({
+    radius: 95,
+    maxZoom: 17,
+    minPoints: 2,
+    map: (props) => ({
+      prices: props.prices,
+      totalDaycares: props.count,
+    }),
+    reduce: (accumulated, props) => {
+      accumulated.prices = accumulated.prices.concat(props.prices);
+      accumulated.totalDaycares += props.totalDaycares;
+    },
+  });
+  index.load(features);
+  return index;
 }
 
 /**
@@ -179,6 +201,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   items,
   selectedId,
   hoveredId,
+  visitedIds = [],
+  savedIds = [],
+  onToggleSaveId,
+  isMobileFullMap = false,
   colorMode,
   cityMedianPriceNis,
   flyToTarget,
@@ -186,6 +212,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   addressRadiusMeters = 1000,
   onViewportBoundsChange,
   onClearAddressPin,
+  onRequestUserLocation,
+  isLocatingUser = false,
+  locationNoticeHe = null,
+  onPrefetchDaycare,
   onSelectDaycare,
   onOpenFullProfile,
   onReportPriceForDaycare,
@@ -194,7 +224,18 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   const mapInstanceRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.Layer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const activeMarkersRef = useRef<
+    Map<
+      string,
+      {
+        marker: L.Marker;
+        signature: string;
+        onClick: () => void;
+      }
+    >
+  >(new Map());
   const addressLayerRef = useRef<L.LayerGroup | null>(null);
+  const peekTouchStartXRef = useRef<number | null>(null);
   const layerMenuRef = useRef<HTMLDivElement | null>(null);
   const attributionRef = useRef<HTMLDivElement | null>(null);
   const legendRef = useRef<HTMLDivElement | null>(null);
@@ -414,6 +455,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       mapInstanceRef.current = null;
       baseLayerRef.current = null;
       markersLayerRef.current = null;
+      activeMarkersRef.current.clear();
       addressLayerRef.current = null;
       hasInitialFitRef.current = false;
     };
@@ -509,124 +551,100 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     }).addTo(addressLayer);
   }, [addressPin, addressRadiusMeters]);
 
-  // בניית אינדקס ה-Supercluster פעם אחת בלבד כשהרשימה משתנה:
-  // מקבץ מראש מסגרות קרובות עד 30 מטר לפי מרחק אמיתי (ללא קו תפר של רשת) לישות אחת עקבית בכל רמות הזום (14–18),
-  // תוך שמירת ספירה מדויקת באשכולות גאוגרפיים.
-  const { clusterIndex, itemById } = useMemo(() => {
-    const index = new Supercluster<PointProps, ClusterProps>({
-      radius: 95,
-      maxZoom: 17,
-      minPoints: 2,
-      map: (props) => ({
-        prices: props.prices,
-        totalDaycares: props.count,
-      }),
-      reduce: (accumulated, props) => {
-        accumulated.prices = accumulated.prices.concat(props.prices);
-        accumulated.totalDaycares += props.totalDaycares;
-      },
-    });
+  // בניית אינדקס ה-Supercluster (ב-Web Worker עבור מאגרים גדולים של אלפי נקודות כדי לא לחסום את ה-Main Thread בטלפון, וסינכרונית למערכים קטנים/טסטים)
+  const itemById = useMemo(
+    () => new Map<string, DaycareDetailDto>(items.map((it) => [it.id, it])),
+    [items]
+  );
 
-    const COLOCATED_RADIUS_M = 30;
-    const COLOCATED_RADIUS_SQ = COLOCATED_RADIUS_M * COLOCATED_RADIUS_M;
-    const METERS_PER_DEG_LAT = 111320;
-    const METERS_PER_DEG_LON = 94400; // cos(32°) * 111320 בישראל
-    const CELL_DEG_LAT = COLOCATED_RADIUS_M / METERS_PER_DEG_LAT;
-    const CELL_DEG_LON = COLOCATED_RADIUS_M / METERS_PER_DEG_LON;
-
-    interface SpotGroup {
-      latSum: number;
-      lonSum: number;
-      lat: number;
-      lon: number;
-      daycares: DaycareDetailDto[];
+  const syncClusterIndex = useMemo(() => {
+    if (typeof Worker !== 'undefined' && items.length >= 1500) {
+      return null;
     }
-
-    const spotGroups: SpotGroup[] = [];
-    const cellMap = new Map<string, SpotGroup[]>();
-
-    for (const item of items) {
-      const cy = Math.floor(item.lat / CELL_DEG_LAT);
-      const cx = Math.floor(item.lon / CELL_DEG_LON);
-      let matchedGroup: SpotGroup | null = null;
-      let bestDistSq = COLOCATED_RADIUS_SQ;
-
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const candidates = cellMap.get(`${cy + dy}:${cx + dx}`);
-          if (!candidates) continue;
-          for (const g of candidates) {
-            const dLatM = (item.lat - g.lat) * METERS_PER_DEG_LAT;
-            const dLonM = (item.lon - g.lon) * METERS_PER_DEG_LON;
-            const distSq = dLatM * dLatM + dLonM * dLonM;
-            if (distSq <= bestDistSq) {
-              bestDistSq = distSq;
-              matchedGroup = g;
-            }
-          }
-        }
-      }
-
-      if (matchedGroup) {
-        matchedGroup.daycares.push(item);
-        matchedGroup.latSum += item.lat;
-        matchedGroup.lonSum += item.lon;
-        matchedGroup.lat = matchedGroup.latSum / matchedGroup.daycares.length;
-        matchedGroup.lon = matchedGroup.lonSum / matchedGroup.daycares.length;
-      } else {
-        const created: SpotGroup = {
-          latSum: item.lat,
-          lonSum: item.lon,
-          lat: item.lat,
-          lon: item.lon,
-          daycares: [item],
-        };
-        spotGroups.push(created);
-        const key = `${cy}:${cx}`;
-        const bucket = cellMap.get(key);
-        if (bucket) bucket.push(created);
-        else cellMap.set(key, [created]);
-      }
-    }
-
-    const features: GeoJSON.Feature<GeoJSON.Point, PointProps>[] = [];
-    for (const { lat, lon, daycares } of spotGroups) {
-      const sorted =
-        daycares.length > 1
-          ? [...daycares].sort((a, b) =>
-              a.name.localeCompare(b.name, 'he', { numeric: true })
-            )
-          : daycares;
-      const prices = sorted
-        .map((d) => d.headline_price_nis)
-        .filter((p): p is number => p !== null);
-      features.push({
-        type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: [lon, lat],
-        },
-        properties: {
-          daycareIds: sorted.map((d) => d.id),
-          count: sorted.length,
-          price: computeMedian(prices),
-          prices,
-        },
-      });
-    }
-
-    index.load(features);
-    const byId = new Map<string, DaycareDetailDto>(items.map((it) => [it.id, it]));
-    return { clusterIndex: index, itemById: byId };
+    const features = buildSpotGroupFeatures(items);
+    return createSuperclusterFromFeatures(features);
   }, [items]);
 
-  // רינדור מהיר (<1ms) של האשכולות והסיכות הנראים בחלון המפה הנוכחי בלבד
+  const [workerClusterIndex, setWorkerClusterIndex] = useState<Supercluster<
+    PointProps,
+    ClusterProps
+  > | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const workerJobIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (syncClusterIndex !== null) {
+      setWorkerClusterIndex(null);
+      return;
+    }
+    if (typeof Worker === 'undefined') return;
+
+    if (!workerRef.current) {
+      try {
+        workerRef.current = new Worker(
+          new URL('./spot-grouping.worker.ts', import.meta.url),
+          { type: 'module' }
+        );
+      } catch {
+        // Fallback סינכרוני אם הדפדפן חסם טעינת Worker
+        setWorkerClusterIndex(
+          createSuperclusterFromFeatures(buildSpotGroupFeatures(items))
+        );
+        return;
+      }
+    }
+
+    const jobId = ++workerJobIdRef.current;
+    const worker = workerRef.current;
+    const handleMessage = (
+      ev: MessageEvent<{
+        jobId: number;
+        features: GeoJSON.Feature<GeoJSON.Point, PointProps>[];
+      }>
+    ) => {
+      if (ev.data.jobId !== jobId) return;
+      setWorkerClusterIndex(createSuperclusterFromFeatures(ev.data.features));
+    };
+    worker.addEventListener('message', handleMessage);
+    worker.postMessage({
+      jobId,
+      items: items.map((it) => ({
+        id: it.id,
+        name: it.name,
+        lat: it.lat,
+        lon: it.lon,
+        headline_price_nis: it.headline_price_nis,
+      })),
+    });
+
+    return () => {
+      worker.removeEventListener('message', handleMessage);
+    };
+  }, [items, syncClusterIndex]);
+
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  const clusterIndex = useMemo(
+    () =>
+      syncClusterIndex ??
+      workerClusterIndex ??
+      createSuperclusterFromFeatures([]),
+    [syncClusterIndex, workerClusterIndex]
+  );
+
+  const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
+
+  // רינדור מהיר עם Marker Diffing + היררכיית סיכות דו-שכבתית (90 Price Pills + עד 220 Mini-Dots כך שאף גן לא נעלם)
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;
     if (!map || !markersLayer) return;
-
-    markersLayer.clearLayers();
 
     const bounds = map.getBounds();
     const west = bounds.getWest();
@@ -644,9 +662,9 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     const zoom = Math.round(map.getZoom());
     const rawClusters = clusterIndex.getClusters(bbox, zoom);
 
-    // תקרת ביצועים קשיחה (180 סמנים גלויים במסך) המונעת תקיעות גם בריכוז קיצוני
+    // תקרת ביצועים נקייה (עד 180 סיכות Price Pills + Supercluster, ללא Mini-Dots אפורים מיותרים)
     const MAX_VISIBLE_MARKERS = 180;
-    const clusters =
+    const prioritized =
       rawClusters.length <= MAX_VISIBLE_MARKERS
         ? rawClusters
         : rawClusters
@@ -659,9 +677,15 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
               const aSelected = !pa.cluster && selectedId && aIds.includes(selectedId) ? 1 : 0;
               const bSelected = !pb.cluster && selectedId && bIds.includes(selectedId) ? 1 : 0;
               if (aSelected !== bSelected) return bSelected - aSelected;
+              const aSaved = !pa.cluster && aIds.some((id) => savedSet.has(id)) ? 1 : 0;
+              const bSaved = !pb.cluster && bIds.some((id) => savedSet.has(id)) ? 1 : 0;
+              if (aSaved !== bSaved) return bSaved - aSaved;
               const aCluster = pa.cluster ? 1 : 0;
               const bCluster = pb.cluster ? 1 : 0;
               if (aCluster !== bCluster) return bCluster - aCluster;
+              const aStack = aIds.length >= 2 ? 1 : 0;
+              const bStack = bIds.length >= 2 ? 1 : 0;
+              if (aStack !== bStack) return bStack - aStack;
               const aHasPrice = pa.price !== null && pa.price !== undefined ? 1 : 0;
               const bHasPrice = pb.price !== null && pb.price !== undefined ? 1 : 0;
               return bHasPrice - aHasPrice;
@@ -670,10 +694,9 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
     const selectedDaycare = selectedId ? itemById.get(selectedId) || null : null;
 
-    // זיהוי האם הגן הנבחר כבר מופיע כסיכה בודדת או בתוך סמן מסגרות חופפות — אחרת מדגישים את האשכול הגאוגרפי המכיל אותו בכל רמת זום
     let selectedClusterId: number | null = null;
     if (selectedDaycare) {
-      const hasRenderedSelectedSpot = clusters.some((f) => {
+      const hasRenderedSelectedSpot = prioritized.some((f) => {
         const p = f.properties as unknown as Record<string, unknown>;
         return (
           !p.cluster &&
@@ -683,7 +706,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       });
       if (!hasRenderedSelectedSpot) {
         let bestDistSq = Infinity;
-        for (const f of clusters) {
+        for (const f of prioritized) {
           const p = f.properties as unknown as Record<string, unknown>;
           if (!p.cluster) continue;
           const [cLon, cLat] = f.geometry.coordinates;
@@ -698,7 +721,72 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       }
     }
 
-    clusters.forEach((feature) => {
+    const supportsIncrementalDiff =
+      typeof (markersLayer as unknown as { removeLayer?: unknown }).removeLayer ===
+      'function';
+    if (!supportsIncrementalDiff) {
+      markersLayer.clearLayers();
+      activeMarkersRef.current.clear();
+    }
+
+    const nextActiveKeys = new Set<string>();
+
+    const upsertMarker = (
+      key: string,
+      lat: number,
+      lon: number,
+      wrapperClass: string,
+      html: string,
+      zIndexOffset: number,
+      onClick: () => void
+    ) => {
+      nextActiveKeys.add(key);
+      const signature = `${lat.toFixed(5)}:${lon.toFixed(5)}:${zIndexOffset}:${html}`;
+      const existing = supportsIncrementalDiff
+        ? activeMarkersRef.current.get(key)
+        : undefined;
+
+      if (existing) {
+        existing.onClick = onClick;
+        if (existing.signature !== signature) {
+          existing.signature = signature;
+          const nextIcon = L.divIcon({
+            className: wrapperClass,
+            html,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          if (typeof existing.marker.setIcon === 'function') {
+            existing.marker.setIcon(nextIcon);
+          }
+          if (typeof existing.marker.setZIndexOffset === 'function') {
+            existing.marker.setZIndexOffset(zIndexOffset);
+          }
+        }
+        return;
+      }
+
+      const icon = L.divIcon({
+        className: wrapperClass,
+        html,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      const entry = {
+        marker: L.marker([lat, lon], { icon, zIndexOffset }),
+        signature,
+        onClick,
+      };
+      entry.marker.on('click', () => {
+        entry.onClick();
+      });
+      markersLayer.addLayer(entry.marker);
+      if (supportsIncrementalDiff) {
+        activeMarkersRef.current.set(key, entry);
+      }
+    };
+
+    prioritized.forEach((feature) => {
       const [lon, lat] = feature.geometry.coordinates;
       const props = feature.properties as unknown as Record<string, unknown>;
       const isCluster = Boolean(props.cluster);
@@ -711,7 +799,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         const clusterPrices = Array.isArray(props.prices)
           ? (props.prices as number[])
           : [];
-        const medianPrice = computeMedian(clusterPrices);
+        const medianPrice = computeMedianNumbers(clusterPrices);
 
         let clusterToneClass = 'cluster-neutral';
         if (medianPrice !== null) {
@@ -742,63 +830,56 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             </div>
           `;
 
-        const icon = L.divIcon({
-          className: 'custom-cluster-wrapper',
-          html: clusterHtml,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-
-        const marker = L.marker([lat, lon], {
-          icon,
-          zIndexOffset: isSelectedCluster ? 1500 : 0,
-        });
-        marker.on('click', () => {
-          const expansionZoom = Math.min(
-            clusterIndex.getClusterExpansionZoom(clusterId),
-            18
-          );
-          const leaves = clusterIndex.getLeaves(clusterId, 500);
-          let minLat = Infinity;
-          let maxLat = -Infinity;
-          let minLon = Infinity;
-          let maxLon = -Infinity;
-          const leafDaycares: DaycareDetailDto[] = [];
-          for (const leaf of leaves) {
-            const [lLon, lLat] = leaf.geometry.coordinates;
-            if (lLat < minLat) minLat = lLat;
-            if (lLat > maxLat) maxLat = lLat;
-            if (lLon < minLon) minLon = lLon;
-            if (lLon > maxLon) maxLon = lLon;
-            const ids = Array.isArray(leaf.properties.daycareIds)
-              ? leaf.properties.daycareIds
-              : [];
-            for (const id of ids) {
-              const dc = itemById.get(id);
-              if (dc) leafDaycares.push(dc);
-            }
-          }
-          const isTinySpread =
-            leafDaycares.length >= 2 &&
-            maxLat - minLat < 0.00027 &&
-            maxLon - minLon < 0.00032;
-
-          if (
-            isTinySpread ||
-            (zoom >= 18 && leafDaycares.length >= 2)
-          ) {
-            leafDaycares.sort((a, b) =>
-              a.name.localeCompare(b.name, 'he', { numeric: true })
+        upsertMarker(
+          `cluster:${zoom}:${clusterId}`,
+          lat,
+          lon,
+          'custom-cluster-wrapper',
+          clusterHtml,
+          isSelectedCluster ? 1500 : 0,
+          () => {
+            const expansionZoom = Math.min(
+              clusterIndex.getClusterExpansionZoom(clusterId),
+              18
             );
-            setColocatedGroup(leafDaycares);
-            return;
-          }
+            const leaves = clusterIndex.getLeaves(clusterId, 500);
+            let minLat = Infinity;
+            let maxLat = -Infinity;
+            let minLon = Infinity;
+            let maxLon = -Infinity;
+            const leafDaycares: DaycareDetailDto[] = [];
+            for (const leaf of leaves) {
+              const [lLon, lLat] = leaf.geometry.coordinates;
+              if (lLat < minLat) minLat = lLat;
+              if (lLat > maxLat) maxLat = lLat;
+              if (lLon < minLon) minLon = lLon;
+              if (lLon > maxLon) maxLon = lLon;
+              const ids = Array.isArray(leaf.properties.daycareIds)
+                ? leaf.properties.daycareIds
+                : [];
+              for (const id of ids) {
+                const dc = itemById.get(id);
+                if (dc) leafDaycares.push(dc);
+              }
+            }
+            const isTinySpread =
+              leafDaycares.length >= 2 &&
+              maxLat - minLat < 0.00027 &&
+              maxLon - minLon < 0.00032;
 
-          map.flyTo([lat, lon], Math.max(expansionZoom, zoom + 1), {
-            duration: 0.45,
-          });
-        });
-        markersLayer.addLayer(marker);
+            if (isTinySpread || (zoom >= 18 && leafDaycares.length >= 2)) {
+              leafDaycares.sort((a, b) =>
+                a.name.localeCompare(b.name, 'he', { numeric: true })
+              );
+              setColocatedGroup(leafDaycares);
+              return;
+            }
+
+            map.flyTo([lat, lon], Math.max(expansionZoom, zoom + 1), {
+              duration: 0.45,
+            });
+          }
+        );
         return;
       }
 
@@ -816,10 +897,11 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         const containsHovered = Boolean(
           hoveredId && daycares.some((d) => d.id === hoveredId)
         );
+        const containsSaved = daycares.some((d) => savedSet.has(d.id));
         const groupPrices = daycares
           .map((d) => d.headline_price_nis)
           .filter((p): p is number => p !== null);
-        const groupMedian = computeMedian(groupPrices);
+        const groupMedian = computeMedianNumbers(groupPrices);
 
         let labelHtml: string;
         if (selectedInside) {
@@ -834,10 +916,11 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             .replace(/"/g, '&quot;');
           labelHtml = `📍 ${safeSel} <strong>(+${daycares.length - 1})</strong>`;
         } else {
+          const savedPrefix = containsSaved ? `${HEART_ICON_INLINE_SVG_HTML} ` : '';
           labelHtml =
             groupMedian !== null
-              ? `📚 ${daycares.length} מסגרות · <strong>₪${groupMedian.toLocaleString()}</strong>`
-              : `📚 ${daycares.length} מסגרות`;
+              ? `${savedPrefix}📚 ${daycares.length} מסגרות · <strong>₪${groupMedian.toLocaleString()}</strong>`
+              : `${savedPrefix}📚 ${daycares.length} מסגרות`;
         }
 
         const stackStateClass = containsSelected
@@ -846,33 +929,32 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             ? 'pill-hovered'
             : '';
 
-        const stackIcon = L.divIcon({
-          className: 'custom-price-pill-wrapper',
-          html: `
-            <div class="price-pill-marker co-located-stack-pin ${stackStateClass}" role="button" tabindex="0" aria-label="${daycares.length} מסגרות במיקום זה — לחצו לבחירה" title="${daycares.length} מסגרות במיקום זה">
-              <span class="pill-text">${labelHtml}</span>
-            </div>
-          `,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
+        const stackHtml = `
+          <div class="price-pill-marker co-located-stack-pin ${stackStateClass}" role="button" tabindex="0" aria-label="${daycares.length} מסגרות במיקום זה — לחצו לבחירה" title="${daycares.length} מסגרות במיקום זה">
+            <span class="pill-text">${labelHtml}</span>
+          </div>
+        `;
 
-        const stackMarker = L.marker([lat, lon], {
-          icon: stackIcon,
-          zIndexOffset: containsSelected ? 2100 : containsHovered ? 1200 : 500,
-        });
-        stackMarker.on('click', () => {
-          setColocatedGroup(daycares);
-        });
-        markersLayer.addLayer(stackMarker);
+        upsertMarker(
+          `stack:${ids[0]}:${ids.length}`,
+          lat,
+          lon,
+          'custom-price-pill-wrapper',
+          stackHtml,
+          containsSelected ? 2100 : containsHovered ? 1200 : 500,
+          () => {
+            setColocatedGroup(daycares);
+          }
+        );
         return;
       }
 
       const daycare = daycares[0];
       const isSelected = selectedId === daycare.id;
       const isHovered = hoveredId === daycare.id;
+      const isSaved = savedSet.has(daycare.id);
+      const isVisited = !isSelected && visitedSet.has(daycare.id);
 
-      // קביעת מחלקת צבע לפי מצב הצביעה הפעיל (D-32)
       let pillToneClass = 'pill-no-price';
       if (daycare.has_active_stop_order) {
         pillToneClass = 'pill-stop-order';
@@ -907,7 +989,24 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         }
       }
 
-      // קביעת סגנון המסגרת לפי דרגת אמינות המידע (D-31)
+      const safeName = daycare.name
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+      const hasReportedPrice =
+        daycare.display_mode !== 'no_price' &&
+        daycare.headline_price_nis !== null;
+
+      const handlePinClick = () => {
+        onPrefetchDaycare?.(daycare.id);
+        onSelectDaycare(daycare);
+        if (!isMobileFullMap) {
+          onOpenFullProfile(daycare);
+        }
+      };
+
       const borderClass =
         daycare.display_mode === 'median' ||
         daycare.price_Trust_tier === 'official_regulated'
@@ -918,13 +1017,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         ? 'pill-active-selected'
         : isHovered
           ? 'pill-hovered'
-          : '';
+          : isVisited
+            ? 'pill-visited'
+            : '';
 
-      const safeName = daycare.name
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
       const shortName =
         daycare.name.length > 18
           ? `${daycare.name.slice(0, 17).trimEnd()}…`
@@ -934,45 +1030,58 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-      const hasReportedPrice =
-        daycare.display_mode !== 'no_price' &&
-        daycare.headline_price_nis !== null;
-      const selectedPinPrefix = isSelected ? '📍 ' : '';
+      const selectedPinPrefix = isSelected
+        ? '📍 '
+        : isSaved
+          ? `${HEART_ICON_INLINE_SVG_HTML} `
+          : isVisited
+            ? '<span class="pill-visited-mark">✓</span> '
+            : '';
       const pinLabelHtml = hasReportedPrice
         ? `${selectedPinPrefix}${safeShortName} · <strong>${daycare.price_pill_short_he}</strong>`
         : `${selectedPinPrefix}${safeShortName}`;
 
-      const icon = L.divIcon({
-        className: 'custom-price-pill-wrapper',
-        html: `
-          <div class="price-pill-marker ${pillToneClass} ${borderClass} ${activeStateClass}" title="${safeName} — ${daycare.price_formatted_he}">
-            <span class="pill-text">${pinLabelHtml}</span>
-          </div>
-        `,
-        iconSize: [0, 0],
-        iconAnchor: [0, 0],
-      });
+      const pillHtml = `
+        <div class="price-pill-marker ${pillToneClass} ${borderClass} ${activeStateClass}" title="${safeName} — ${daycare.price_formatted_he}">
+          <span class="pill-text">${pinLabelHtml}</span>
+        </div>
+      `;
 
-      const marker = L.marker([lat, lon], {
-        icon,
-        zIndexOffset: isSelected ? 2000 : isHovered ? 1000 : 0,
-      });
-
-      marker.on('click', () => {
-        onSelectDaycare(daycare);
-        onOpenFullProfile(daycare);
-      });
-
-      markersLayer.addLayer(marker);
+      upsertMarker(
+        `pill:${daycare.id}`,
+        lat,
+        lon,
+        'custom-price-pill-wrapper',
+        pillHtml,
+        isSelected ? 2000 : isHovered ? 1000 : isSaved ? 400 : 0,
+        handlePinClick
+      );
     });
+
+    if (supportsIncrementalDiff) {
+      for (const [key, entry] of activeMarkersRef.current.entries()) {
+        if (!nextActiveKeys.has(key)) {
+          (
+            markersLayer as unknown as {
+              removeLayer: (layer: L.Marker) => void;
+            }
+          ).removeLayer(entry.marker);
+          activeMarkersRef.current.delete(key);
+        }
+      }
+    }
   }, [
     clusterIndex,
     itemById,
     selectedId,
     hoveredId,
+    visitedSet,
+    savedSet,
+    isMobileFullMap,
     colorMode,
     cityMedianPriceNis,
     viewportVersion,
+    onPrefetchDaycare,
     onSelectDaycare,
     onOpenFullProfile,
     onReportPriceForDaycare,
@@ -994,6 +1103,25 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
   const activeBaseMeta =
     BASE_MAP_STYLES.find((s) => s.id === baseStyleId) || BASE_MAP_STYLES[0];
+
+  const peekDaycare =
+    isMobileFullMap && selectedId ? itemById.get(selectedId) || null : null;
+  const peekIndex = peekDaycare
+    ? items.findIndex((d) => d.id === peekDaycare.id)
+    : -1;
+
+  const stepPeekDaycare = (delta: number) => {
+    if (items.length === 0 || peekIndex < 0) return;
+    const nextIdx = (peekIndex + delta + items.length) % items.length;
+    const target = items[nextIdx];
+    if (target) {
+      onPrefetchDaycare?.(target.id);
+      onSelectDaycare(target);
+      mapInstanceRef.current?.flyTo([target.lat, target.lon], Math.max(mapInstanceRef.current.getZoom(), 15), {
+        duration: 0.3,
+      });
+    }
+  };
 
   return (
     <section className="map-pane-wrapper" aria-label="מפת מסגרות ומחירים">
@@ -1051,7 +1179,44 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       </div>
 
       {/* קונטיינר מפת Leaflet */}
-      <div ref={mapContainerRef} className="leaflet-map-canvas" />
+      <div
+        ref={mapContainerRef}
+        className="leaflet-map-canvas"
+        onTouchStart={() => {
+          if (
+            document.activeElement instanceof HTMLInputElement ||
+            document.activeElement instanceof HTMLTextAreaElement
+          ) {
+            document.activeElement.blur();
+          }
+        }}
+      />
+
+      {/* כפתור GPS צף מתחת לכפתורי הזום (+/-) עם חיווי טעינה ברור (ללא שמירה בשרת) */}
+      {onRequestUserLocation && (
+        <button
+          type="button"
+          className={`map-locate-fab ${isLocatingUser ? 'locating' : ''}`}
+          aria-label={
+            isLocatingUser ? 'מאתר מיקום נוכחי...' : 'התמקדות במיקום הנוכחי'
+          }
+          title={isLocatingUser ? 'מאתר מיקום...' : 'המיקום שלי'}
+          disabled={isLocatingUser}
+          onClick={onRequestUserLocation}
+        >
+          {isLocatingUser ? (
+            <span className="locate-spinner" aria-hidden="true" />
+          ) : (
+            '🎯'
+          )}
+        </button>
+      )}
+
+      {locationNoticeHe && (
+        <div className="map-location-toast" role="status" aria-live="polite">
+          {locationNoticeHe}
+        </div>
+      )}
 
       {/* מתג החלפת סוג מפה בסגנון Google Maps — בצד שמאל למטה */}
       <div className="map-layers-control" ref={layerMenuRef}>
@@ -1228,6 +1393,160 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
           <span className="legend-toggle-label">מקרא</span>
         </button>
       </div>
+
+      {/* כרטיסון תצוגה מקדימה צף בתחתית המפה במצב "מפה מלאה" במובייל (בסגנון Airbnb / Google Maps) */}
+      {peekDaycare && (
+        <div
+          className="mobile-map-peek-card"
+          role="region"
+          aria-label="תצוגה מקדימה של מסגרת"
+          onTouchStart={(e) => {
+            peekTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            const startX = peekTouchStartXRef.current;
+            peekTouchStartXRef.current = null;
+            const endX = e.changedTouches[0]?.clientX;
+            if (startX === null || endX === undefined) return;
+            const dx = endX - startX;
+            if (Math.abs(dx) > 45 && items.length > 1) {
+              stepPeekDaycare(dx > 0 ? 1 : -1);
+            }
+          }}
+        >
+          <div className="peek-card-top-row">
+            <div className="peek-card-title-group">
+              {items.length > 1 && (
+                <div className="peek-nav-pair" role="group" aria-label="מעבר בין מסגרות במפה">
+                  <button
+                    type="button"
+                    className="peek-nav-arrow"
+                    aria-label="המסגרת הקודמת במפה"
+                    onClick={() => stepPeekDaycare(-1)}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="9 6 15 12 9 18" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="peek-nav-arrow"
+                    aria-label="המסגרת הבאה במפה"
+                    onClick={() => stepPeekDaycare(1)}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="15 6 9 12 15 18" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+              <strong className="peek-card-title">{peekDaycare.name}</strong>
+            </div>
+
+            <div className="peek-card-icon-actions">
+              {onToggleSaveId && (
+                <button
+                  type="button"
+                  className={`peek-save-btn ${savedSet.has(peekDaycare.id) ? 'saved' : ''}`}
+                  aria-label={
+                    savedSet.has(peekDaycare.id)
+                      ? 'הסרה מהמועדפים'
+                      : 'שמירה במועדפים'
+                  }
+                  onClick={() => onToggleSaveId(peekDaycare.id)}
+                >
+                  <HeartIcon filled={savedSet.has(peekDaycare.id)} size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="peek-close-btn"
+                aria-label="סגירת תצוגה מקדימה"
+                onClick={() => onSelectDaycare(null)}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div className="peek-card-sub-row">
+            <span className="peek-card-address">{peekDaycare.address}</span>
+            {addressPin && (
+              <span className="peek-distance-chip">
+                📍{' '}
+                {formatDistanceAndWalkHe(
+                  computeDistanceMeters(
+                    addressPin.lat,
+                    addressPin.lon,
+                    peekDaycare.lat,
+                    peekDaycare.lon
+                  )
+                )}
+              </span>
+            )}
+          </div>
+
+          <div className="peek-card-bottom-row">
+            <div className="peek-card-badges">
+              <span className="compact-age-pill">
+                {formatCompactAgeRange(
+                  peekDaycare.target_age_groups,
+                  peekDaycare.age_group_label_he
+                )}
+              </span>
+              <span
+                className={`peek-card-price ${peekDaycare.headline_price_nis === null ? 'muted' : ''}`}
+              >
+                {peekDaycare.headline_price_nis !== null
+                  ? `₪${peekDaycare.headline_price_nis.toLocaleString()}`
+                  : 'טרם דווח'}
+              </span>
+              <span
+                className={`licensing-icon ${peekDaycare.license_icon_code}`}
+                title={peekDaycare.license_status_label_he}
+                aria-label={peekDaycare.license_status_label_he}
+              />
+            </div>
+
+            <div className="peek-card-ctas">
+              <button
+                type="button"
+                className="peek-report-mini-btn"
+                onClick={() => onReportPriceForDaycare(peekDaycare)}
+              >
+                + מחיר
+              </button>
+              <button
+                type="button"
+                className="peek-open-full-btn"
+                onClick={() => onOpenFullProfile(peekDaycare)}
+              >
+                לכרטיס הגן המלא
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* חלונית בחירה נגללת כאשר קיימות מספר מסגרות על אותה נקודה במפה */}
       {colocatedGroup && colocatedGroup.length > 0 && (

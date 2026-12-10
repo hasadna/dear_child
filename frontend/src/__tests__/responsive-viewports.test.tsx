@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CorrectionRequestModal } from '../components/crowdsourcing/CorrectionRequestModal';
 import { ParentReportWizardModal } from '../components/crowdsourcing/ParentReportWizardModal';
+import { DaycareCompareModal } from '../components/daycare/DaycareCompareModal';
 import { DaycareProfileModal } from '../components/daycare/DaycareProfileModal';
 import { DaycareMap } from '../components/map/DaycareMap';
 import { DaycareListTable } from '../components/shell/DaycareListTable';
@@ -507,4 +508,95 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     fireEvent.click(screen.getByRole('button', { name: /כרטיס גן מלא/ }));
     expect(onOpenFullProfile).toHaveBeenCalledWith(sample);
   });
+
+  it.each(VIEWPORT_MATRIX)(
+    'renders Compare matrix, Smart Sort, Favorites, Distance & Mobile Peek Card cleanly at $category $name ($width×$height)',
+    ({ width, height, category }) => {
+      setViewportSize(width, height);
+      const dcA = { ...makeMockDaycare(0), headline_price_nis: 4800, display_mode: 'single' as const };
+      const dcB = { ...makeMockDaycare(1), headline_price_nis: 5700, display_mode: 'single' as const };
+      const isPhone = category === 'phone';
+
+      const { unmount } = render(
+        <>
+          <FiltersBar
+            filters={{
+              searchTerm: '',
+              ageGroups: [],
+              licensing: [],
+              subsidy: [],
+              features: [],
+            }}
+            colorMode="relative_price"
+            onColorModeChange={vi.fn()}
+            onFiltersChange={vi.fn()}
+            savedCount={2}
+            savedOnly={false}
+            onToggleSavedOnly={vi.fn()}
+            onOpenCompare={vi.fn()}
+            onRequestUserLocation={vi.fn()}
+            priceSamplesNis={[4800, 5700]}
+            resultsCount={2}
+          />
+          <DaycareListTable
+            items={[dcA, dcB]}
+            selectedId={dcA.id}
+            hoveredId={null}
+            cityMedianPriceNis={5200}
+            sortMode="distance_asc"
+            onSortModeChange={vi.fn()}
+            referencePoint={{ lat: 32.081, lon: 34.781 }}
+            savedIds={[dcA.id, dcB.id]}
+            onToggleSaveId={vi.fn()}
+            onSelectId={vi.fn()}
+            onHoverId={vi.fn()}
+            onOpenFullProfile={vi.fn()}
+            onReportForDaycare={vi.fn()}
+            onFlagErrorForDaycare={vi.fn()}
+            onExportExcel={vi.fn()}
+          />
+          <DaycareMap
+            items={[dcA, dcB]}
+            selectedId={dcA.id}
+            hoveredId={null}
+            savedIds={[dcA.id]}
+            visitedIds={[dcB.id]}
+            isMobileFullMap={isPhone}
+            colorMode="relative_price"
+            cityMedianPriceNis={5200}
+            flyToTarget={null}
+            onRequestUserLocation={vi.fn()}
+            onSelectDaycare={vi.fn()}
+            onOpenFullProfile={vi.fn()}
+            onReportPriceForDaycare={vi.fn()}
+          />
+          <DaycareCompareModal
+            open={true}
+            daycares={[dcA, dcB]}
+            cityMedianPriceNis={5200}
+            referencePoint={{ lat: 32.081, lon: 34.781 }}
+            onClose={vi.fn()}
+            onRemoveDaycare={vi.fn()}
+            onOpenFullProfile={vi.fn()}
+          />
+        </>
+      );
+
+      expect(screen.getByLabelText('מיון רשימת המסגרות')).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: /השוואת מסגרות/ })
+      ).toBeInTheDocument();
+      if (isPhone) {
+        expect(
+          screen.getByRole('region', { name: /תצוגה מקדימה של מסגרת/ })
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          screen.queryByRole('region', { name: /תצוגה מקדימה של מסגרת/ })
+        ).toBeNull();
+      }
+
+      unmount();
+    }
+  );
 });

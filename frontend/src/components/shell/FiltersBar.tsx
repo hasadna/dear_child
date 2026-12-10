@@ -4,7 +4,15 @@ import {
   AutocompleteLocationDto,
   fetchAutocompleteLocations,
 } from '../../services/api-client';
+import {
+  clearRecentSearches,
+  computePriceHistogramBins,
+  DaycareSortMode,
+  loadRecentSearches,
+  pushRecentSearch,
+} from '../../utils/discovery-helpers';
 import { MapColorMode } from './AppHeader';
+import { HeartIcon } from './HeartIcon';
 import { useModalDismiss } from './useModalDismiss';
 
 export type FilterDialogKey =
@@ -15,6 +23,8 @@ export type FilterDialogKey =
   | 'features'
   | 'radius'
   | 'color_mode'
+  | 'saved_menu'
+  | 'mobile_sort'
   | null;
 
 export interface ActiveFilters {
@@ -66,6 +76,16 @@ interface FiltersBarProps {
   onAddressRadiusChange?: (meters: number) => void;
   onClearAddressFilter?: () => void;
   resultsCount?: number;
+  sortMode?: DaycareSortMode;
+  onSortModeChange?: (mode: DaycareSortMode) => void;
+  savedCount?: number;
+  savedOnly?: boolean;
+  onToggleSavedOnly?: () => void;
+  onOpenCompare?: () => void;
+  onClearAllSaved?: () => void;
+  onRequestUserLocation?: () => void;
+  isLocatingUser?: boolean;
+  priceSamplesNis?: number[];
 }
 
 const COLOR_MODE_OPTIONS: {
@@ -91,7 +111,10 @@ const COLOR_MODE_OPTIONS: {
 ];
 
 const FILTER_DIALOG_OPTIONS: Record<
-  Exclude<FilterDialogKey, null | 'color_mode' | 'price' | 'radius'>,
+  Exclude<
+    FilterDialogKey,
+    null | 'color_mode' | 'price' | 'radius' | 'saved_menu' | 'mobile_sort'
+  >,
   { title: string; options: { value: string; label: string }[] }
 > = {
   age_group: {
@@ -137,8 +160,16 @@ const FILTER_DIALOG_OPTIONS: Record<
 
 type FilterCategoryKey = Exclude<
   FilterDialogKey,
-  null | 'color_mode' | 'price' | 'radius'
+  null | 'color_mode' | 'price' | 'radius' | 'saved_menu' | 'mobile_sort'
 >;
+
+const SORT_MODE_OPTIONS: { value: DaycareSortMode; label: string }[] = [
+  { value: 'distance_asc', label: 'הכי קרוב (מרחק)' },
+  { value: 'name_asc', label: 'שם המסגרת (א׳–ת׳)' },
+  { value: 'price_asc', label: 'מחיר: מהנמוך לגבוה' },
+  { value: 'price_desc', label: 'מחיר: מהגבוה לנמוך' },
+  { value: 'reports_desc', label: 'מספר דיווחי הורים' },
+];
 
 interface DropdownAnchorPos {
   top: number;
@@ -160,6 +191,16 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   onAddressRadiusChange,
   onClearAddressFilter,
   resultsCount,
+  sortMode = 'name_asc',
+  onSortModeChange,
+  savedCount = 0,
+  savedOnly = false,
+  onToggleSavedOnly,
+  onOpenCompare,
+  onClearAllSaved,
+  onRequestUserLocation,
+  isLocatingUser = false,
+  priceSamplesNis = [],
 }) => {
   const [expanded, setExpanded] = useState(true);
   const [openDialog, setOpenDialog] = useState<FilterDialogKey>(null);
@@ -167,6 +208,9 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   const [mobileChipsExpanded, setMobileChipsExpanded] = useState(false);
   const [anchorPos, setAnchorPos] = useState<DropdownAnchorPos | null>(null);
   const [suggestions, setSuggestions] = useState<AutocompleteLocationDto[]>([]);
+  const [recentSearches, setRecentSearches] = useState<AutocompleteLocationDto[]>(
+    () => loadRecentSearches()
+  );
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlightedPos, setHighlightedPos] = useState<{
     groupIdx: number;
@@ -174,18 +218,66 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   } | null>(null);
   const [radiusUnit, setRadiusUnit] = useState<'km' | 'm'>('km');
   const [radiusInputText, setRadiusInputText] = useState<string>('1');
+  const isEditingRadiusRef = useRef<boolean>(false);
+  const [priceMinText, setPriceMinText] = useState<string>(
+    String(filters.priceMin ?? PRICE_SLIDER_MIN)
+  );
+  const [priceMaxText, setPriceMaxText] = useState<string>(
+    String(filters.priceMax ?? PRICE_SLIDER_MAX)
+  );
+  const isEditingPriceRef = useRef<boolean>(false);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepSuggestionsOpenOnBlurRef = useRef<boolean>(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const autocompleteRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!addressFilter) return;
-    if (radiusUnit === 'km') {
-      const km = addressFilter.radiusMeters / 1000;
-      setRadiusInputText(
-        Number.isInteger(km) ? String(km) : km.toFixed(2).replace(/\.?0+$/, '')
-      );
-    } else {
-      setRadiusInputText(String(Math.round(addressFilter.radiusMeters)));
+    if (isEditingPriceRef.current) return;
+    setPriceMinText(String(filters.priceMin ?? PRICE_SLIDER_MIN));
+    setPriceMaxText(String(filters.priceMax ?? PRICE_SLIDER_MAX));
+  }, [filters.priceMin, filters.priceMax]);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
+
+  // סגירת חלונית תוצאות החיפוש רק בלחיצה/מגע מחוץ לאזור החיפוש (כך גלילה בתוך התוצאות סוגרת רק את המקלדת במובייל)
+  useEffect(() => {
+    if (!showSuggestions) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (searchContainerRef.current?.contains(target)) return;
+      keepSuggestionsOpenOnBlurRef.current = false;
+      setShowSuggestions(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showSuggestions]);
+
+  const formatRadiusValueForUnit = (meters: number, unit: 'km' | 'm'): string => {
+    if (unit === 'km') {
+      const km = meters / 1000;
+      return Number.isInteger(km)
+        ? String(km)
+        : km.toFixed(2).replace(/\.?0+$/, '');
     }
+    return String(Math.round(meters));
+  };
+
+  useEffect(() => {
+    if (!addressFilter || isEditingRadiusRef.current) return;
+    setRadiusInputText(
+      formatRadiusValueForUnit(addressFilter.radiusMeters, radiusUnit)
+    );
   }, [addressFilter?.radiusMeters, radiusUnit]);
 
   const dropdownMenuRef = useRef<HTMLDivElement | null>(null);
@@ -290,11 +382,25 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
     }[];
   }, [suggestions]);
 
+  const histogramBins = React.useMemo(
+    () =>
+      priceSamplesNis.length > 0
+        ? computePriceHistogramBins(
+            priceSamplesNis,
+            16,
+            PRICE_SLIDER_MIN,
+            PRICE_SLIDER_MAX
+          )
+        : [],
+    [priceSamplesNis]
+  );
+
   const handleSelectSuggestion = (sug: AutocompleteLocationDto) => {
-    if (sug.kind === 'daycare') {
+    setRecentSearches(pushRecentSearch(sug));
+    if (filters.searchTerm !== '') {
       onFiltersChange({
         ...filters,
-        searchTerm: sug.label_he,
+        searchTerm: '',
       });
     }
     setShowSuggestions(false);
@@ -412,8 +518,12 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
     const isColorMode = openDialog === 'color_mode';
     const isPrice = openDialog === 'price';
     const isRadius = openDialog === 'radius';
+    const isSavedMenu = openDialog === 'saved_menu';
+    const isMobileSort = openDialog === 'mobile_sort';
     const currentValues =
-      !isColorMode && !isPrice && !isRadius ? getCategoryValues(openDialog) : [];
+      !isColorMode && !isPrice && !isRadius && !isSavedMenu && !isMobileSort
+        ? getCategoryValues(openDialog)
+        : [];
 
     const sliderMinVal = filters.priceMin ?? PRICE_SLIDER_MIN;
     const sliderMaxVal = filters.priceMax ?? PRICE_SLIDER_MAX;
@@ -445,14 +555,36 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
     };
 
     const applyCustomRadius = (rawText: string, unit: 'km' | 'm') => {
+      isEditingRadiusRef.current = true;
       setRadiusInputText(rawText);
-      const parsed = Number(rawText);
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+      const parsed = Number(trimmed);
       if (!Number.isFinite(parsed) || parsed <= 0) return;
       const rawMeters = unit === 'km' ? parsed * 1000 : parsed;
+      // בזמן הקלדה (למשל "5" בדרך ל-"500" במטרים) לא כופים קפיצה ל-50; מעדכנים את המפה רק בערכים חוקיים
+      if (rawMeters >= 50 && rawMeters <= 50000) {
+        onAddressRadiusChange?.(Math.round(rawMeters));
+      }
+    };
+
+    const commitCustomRadius = () => {
+      isEditingRadiusRef.current = false;
+      const parsed = Number(radiusInputText.trim());
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        if (addressFilter) {
+          setRadiusInputText(
+            formatRadiusValueForUnit(addressFilter.radiusMeters, radiusUnit)
+          );
+        }
+        return;
+      }
+      const rawMeters = radiusUnit === 'km' ? parsed * 1000 : parsed;
       const clampedMeters = Math.round(
         Math.max(50, Math.min(50000, rawMeters))
       );
       onAddressRadiusChange?.(clampedMeters);
+      setRadiusInputText(formatRadiusValueForUnit(clampedMeters, radiusUnit));
     };
 
     const menuTitle = isColorMode
@@ -461,7 +593,11 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
         ? 'מחיר חודשי (₪)'
         : isRadius
           ? '🏠 רדיוס חיפוש מהכתובת'
-          : FILTER_DIALOG_OPTIONS[openDialog].title;
+          : isSavedMenu
+            ? `מסגרות שמורות (${savedCount})`
+            : isMobileSort
+              ? '⇅ מיון רשימת המסגרות'
+              : FILTER_DIALOG_OPTIONS[openDialog].title;
 
     return createPortal(
       <div
@@ -478,7 +614,12 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
         }}
       >
         <div className="dropdown-menu-header">
-          <span>{menuTitle}</span>
+          <span className="dropdown-menu-title-inline">
+            {isSavedMenu && (
+              <HeartIcon filled={true} size={14} className="inline-heart-svg saved-heart-color" />
+            )}
+            <span>{menuTitle}</span>
+          </span>
           {isPrice && isPriceFilterActive && (
             <button
               type="button"
@@ -495,7 +636,12 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
               ניקוי
             </button>
           )}
-          {!isColorMode && !isPrice && !isRadius && currentValues.length > 0 && (
+          {!isColorMode &&
+            !isPrice &&
+            !isRadius &&
+            !isSavedMenu &&
+            !isMobileSort &&
+            currentValues.length > 0 && (
             <button
               type="button"
               className="dropdown-clear-link"
@@ -517,11 +663,45 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   min={PRICE_SLIDER_MIN}
                   max={PRICE_SLIDER_MAX}
                   step={PRICE_SLIDER_STEP}
-                  value={sliderMinVal}
+                  value={priceMinText}
                   onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val)) {
-                      applyPriceRange(val, sliderMaxVal);
+                    isEditingPriceRef.current = true;
+                    const raw = e.target.value;
+                    setPriceMinText(raw);
+                    if (raw.trim() === '') return;
+                    const val = Number(raw);
+                    if (
+                      Number.isFinite(val) &&
+                      val >= PRICE_SLIDER_MIN &&
+                      val <= sliderMaxVal
+                    ) {
+                      onFiltersChange({
+                        ...filters,
+                        priceMin: val > PRICE_SLIDER_MIN ? val : null,
+                      });
+                    }
+                  }}
+                  onBlur={() => {
+                    isEditingPriceRef.current = false;
+                    const parsed = Number(priceMinText.trim());
+                    if (priceMinText.trim() === '' || !Number.isFinite(parsed)) {
+                      onFiltersChange({ ...filters, priceMin: null });
+                      setPriceMinText(String(PRICE_SLIDER_MIN));
+                      return;
+                    }
+                    const clamped = Math.max(
+                      PRICE_SLIDER_MIN,
+                      Math.min(parsed, sliderMaxVal)
+                    );
+                    onFiltersChange({
+                      ...filters,
+                      priceMin: clamped > PRICE_SLIDER_MIN ? clamped : null,
+                    });
+                    setPriceMinText(String(clamped));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
                     }
                   }}
                 />
@@ -535,52 +715,125 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   min={PRICE_SLIDER_MIN}
                   max={PRICE_SLIDER_MAX}
                   step={PRICE_SLIDER_STEP}
-                  value={sliderMaxVal}
+                  value={priceMaxText}
                   onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val)) {
-                      applyPriceRange(sliderMinVal, val);
+                    isEditingPriceRef.current = true;
+                    const raw = e.target.value;
+                    setPriceMaxText(raw);
+                    if (raw.trim() === '') return;
+                    const val = Number(raw);
+                    if (
+                      Number.isFinite(val) &&
+                      val >= sliderMinVal &&
+                      val <= PRICE_SLIDER_MAX
+                    ) {
+                      onFiltersChange({
+                        ...filters,
+                        priceMax: val < PRICE_SLIDER_MAX ? val : null,
+                      });
+                    }
+                  }}
+                  onBlur={() => {
+                    isEditingPriceRef.current = false;
+                    const parsed = Number(priceMaxText.trim());
+                    if (priceMaxText.trim() === '' || !Number.isFinite(parsed)) {
+                      onFiltersChange({ ...filters, priceMax: null });
+                      setPriceMaxText(String(PRICE_SLIDER_MAX));
+                      return;
+                    }
+                    const clamped = Math.min(
+                      PRICE_SLIDER_MAX,
+                      Math.max(parsed, sliderMinVal)
+                    );
+                    onFiltersChange({
+                      ...filters,
+                      priceMax: clamped < PRICE_SLIDER_MAX ? clamped : null,
+                    });
+                    setPriceMaxText(String(clamped));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
                     }
                   }}
                 />
               </label>
             </div>
 
-            <div className="price-dual-slider" dir="ltr">
-              <div className="price-range-track" />
-              <div
-                className="price-range-fill"
-                style={{
-                  left: `${minPct}%`,
-                  width: `${Math.max(0, maxPct - minPct)}%`,
-                }}
-              />
-              <input
-                type="range"
-                aria-label="סליידר מחיר מינימום"
-                className="price-range-input"
-                min={PRICE_SLIDER_MIN}
-                max={PRICE_SLIDER_MAX}
-                step={PRICE_SLIDER_STEP}
-                value={sliderMinVal}
-                onChange={(e) => {
-                  const val = Math.min(Number(e.target.value), sliderMaxVal);
-                  applyPriceRange(val, sliderMaxVal);
-                }}
-              />
-              <input
-                type="range"
-                aria-label="סליידר מחיר מקסימום"
-                className="price-range-input"
-                min={PRICE_SLIDER_MIN}
-                max={PRICE_SLIDER_MAX}
-                step={PRICE_SLIDER_STEP}
-                value={sliderMaxVal}
-                onChange={(e) => {
-                  const val = Math.max(Number(e.target.value), sliderMinVal);
-                  applyPriceRange(sliderMinVal, val);
-                }}
-              />
+            <div className="price-dual-slider-block">
+              {histogramBins.length > 0 ? (
+                <svg
+                  className="price-histogram-svg"
+                  viewBox="0 0 160 36"
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="התפלגות מחירי המסגרות באזור"
+                >
+                  {histogramBins.map((bin, idx) => {
+                    const inRange =
+                      bin.binMax > sliderMinVal && bin.binMin <= sliderMaxVal;
+                    const barH = Math.max(1.5, (bin.heightPct / 100) * 34);
+                    return (
+                      <rect
+                        key={idx}
+                        x={idx * 10 + 1}
+                        y={36 - barH}
+                        width={8}
+                        height={barH}
+                        rx={1.5}
+                        className={
+                          bin.count === 0
+                            ? 'hist-bar-empty'
+                            : inRange
+                              ? 'hist-bar-active'
+                              : 'hist-bar-muted'
+                        }
+                      />
+                    );
+                  })}
+                </svg>
+              ) : (
+                <div className="price-histogram-empty-note">
+                  טרם דווחו מחירים באזור זה להצגת התפלגות.
+                </div>
+              )}
+
+              <div className="price-dual-slider" dir="ltr">
+                <div className="price-range-track" />
+                <div
+                  className="price-range-fill"
+                  style={{
+                    left: `${minPct}%`,
+                    width: `${Math.max(0, maxPct - minPct)}%`,
+                  }}
+                />
+                <input
+                  type="range"
+                  aria-label="סליידר מחיר מינימום"
+                  className="price-range-input"
+                  min={PRICE_SLIDER_MIN}
+                  max={PRICE_SLIDER_MAX}
+                  step={PRICE_SLIDER_STEP}
+                  value={sliderMinVal}
+                  onChange={(e) => {
+                    const val = Math.min(Number(e.target.value), sliderMaxVal);
+                    applyPriceRange(val, sliderMaxVal);
+                  }}
+                />
+                <input
+                  type="range"
+                  aria-label="סליידר מחיר מקסימום"
+                  className="price-range-input"
+                  min={PRICE_SLIDER_MIN}
+                  max={PRICE_SLIDER_MAX}
+                  step={PRICE_SLIDER_STEP}
+                  value={sliderMaxVal}
+                  onChange={(e) => {
+                    const val = Math.max(Number(e.target.value), sliderMinVal);
+                    applyPriceRange(sliderMinVal, val);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="price-scale-labels" dir="ltr">
@@ -609,6 +862,16 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                 הצג רק גנים עם דיווח מחיר
               </span>
             </button>
+
+            {typeof resultsCount === 'number' && (
+              <button
+                type="button"
+                className="price-apply-count-btn"
+                onClick={() => setOpenDialog(null)}
+              >
+                {`הצג ${resultsCount.toLocaleString()} מסגרות`}
+              </button>
+            )}
           </div>
         ) : isRadius && addressFilter ? (
           <div className="radius-dropdown-body">
@@ -622,6 +885,13 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                 step={radiusUnit === 'km' ? 0.1 : 50}
                 value={radiusInputText}
                 onChange={(e) => applyCustomRadius(e.target.value, radiusUnit)}
+                onBlur={commitCustomRadius}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitCustomRadius();
+                  }
+                }}
               />
               <div
                 className="radius-unit-toggle"
@@ -632,7 +902,13 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   type="button"
                   className={`radius-unit-btn ${radiusUnit === 'm' ? 'active' : ''}`}
                   aria-pressed={radiusUnit === 'm'}
-                  onClick={() => setRadiusUnit('m')}
+                  onClick={() => {
+                    isEditingRadiusRef.current = false;
+                    setRadiusUnit('m');
+                    setRadiusInputText(
+                      formatRadiusValueForUnit(addressFilter.radiusMeters, 'm')
+                    );
+                  }}
                 >
                   מטרים
                 </button>
@@ -640,7 +916,13 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   type="button"
                   className={`radius-unit-btn ${radiusUnit === 'km' ? 'active' : ''}`}
                   aria-pressed={radiusUnit === 'km'}
-                  onClick={() => setRadiusUnit('km')}
+                  onClick={() => {
+                    isEditingRadiusRef.current = false;
+                    setRadiusUnit('km');
+                    setRadiusInputText(
+                      formatRadiusValueForUnit(addressFilter.radiusMeters, 'km')
+                    );
+                  }}
                 >
                   ק״מ
                 </button>
@@ -656,13 +938,101 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                     addressFilter.radiusMeters === opt.meters ? 'active' : ''
                   }`}
                   onClick={() => {
+                    isEditingRadiusRef.current = false;
                     onAddressRadiusChange?.(opt.meters);
+                    setRadiusInputText(
+                      formatRadiusValueForUnit(opt.meters, radiusUnit)
+                    );
                   }}
                 >
                   {opt.label}
                 </button>
               ))}
             </div>
+          </div>
+        ) : isSavedMenu ? (
+          <div className="dropdown-menu-options">
+            {onToggleSavedOnly && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={savedOnly}
+                className={`dropdown-option-btn ${savedOnly ? 'selected' : ''}`}
+                onClick={() => {
+                  onToggleSavedOnly();
+                  setOpenDialog(null);
+                }}
+              >
+                <span
+                  className={`dropdown-check-box ${savedOnly ? 'checked' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="dropdown-option-label dropdown-option-with-icon">
+                  <HeartIcon filled={savedOnly} size={14} className="inline-heart-svg saved-heart-color" />
+                  <span>הצגת השמורים בלבד</span>
+                </span>
+              </button>
+            )}
+            {onOpenCompare && (
+              <button
+                type="button"
+                role="menuitem"
+                className="dropdown-option-btn"
+                disabled={savedCount < 2}
+                onClick={() => {
+                  setOpenDialog(null);
+                  onOpenCompare();
+                }}
+              >
+                <span className="dropdown-option-label">
+                  {savedCount >= 2
+                    ? `⚖️ השוואת מסגרות (${Math.min(savedCount, 5)})`
+                    : '⚖️ השוואת מסגרות (שמרו לפחות 2)'}
+                </span>
+              </button>
+            )}
+            {onClearAllSaved && (
+              <button
+                type="button"
+                role="menuitem"
+                className="dropdown-option-btn danger-option"
+                onClick={() => {
+                  setOpenDialog(null);
+                  onClearAllSaved();
+                }}
+              >
+                <span className="dropdown-option-label">
+                  🗑️ ניקוי כל השמורים
+                </span>
+              </button>
+            )}
+          </div>
+        ) : isMobileSort && onSortModeChange ? (
+          <div className="dropdown-menu-options">
+            {SORT_MODE_OPTIONS.filter(
+              (opt) => opt.value !== 'distance_asc' || Boolean(addressFilter)
+            ).map((opt) => {
+              const selected = sortMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className={`dropdown-option-btn ${selected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onSortModeChange(opt.value);
+                    setOpenDialog(null);
+                  }}
+                >
+                  <span
+                    className={`dropdown-radio-dot ${selected ? 'checked' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="dropdown-option-label">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="dropdown-menu-options">
@@ -740,14 +1110,41 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
           )}
         </button>
 
-        <div className="input-container">
+        <div className="input-container" ref={searchContainerRef}>
           <input
             type="text"
             aria-label="חיפוש לפי עיר, רחוב או שם המסגרת"
             placeholder="חיפוש כתובת, יישוב, שם גן או סמל מוסד..."
             value={filters.searchTerm}
-            onFocus={() => setShowSuggestions(true)}
-            onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+            onFocus={() => {
+              keepSuggestionsOpenOnBlurRef.current = false;
+              if (blurTimerRef.current) {
+                clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = null;
+              }
+              setRecentSearches(loadRecentSearches());
+              setShowSuggestions(true);
+            }}
+            onClick={() => {
+              keepSuggestionsOpenOnBlurRef.current = false;
+              if (blurTimerRef.current) {
+                clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = null;
+              }
+              setRecentSearches(loadRecentSearches());
+              setShowSuggestions(true);
+            }}
+            onBlur={() => {
+              if (keepSuggestionsOpenOnBlurRef.current) {
+                keepSuggestionsOpenOnBlurRef.current = false;
+                return;
+              }
+              if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+              blurTimerRef.current = setTimeout(() => {
+                setShowSuggestions(false);
+                blurTimerRef.current = null;
+              }, 160);
+            }}
             onKeyDown={(e) => {
               const hasMenu =
                 showSuggestions && activeAutocompleteGroups.length > 0;
@@ -858,6 +1255,12 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
               ref={autocompleteRef}
               className="autocomplete-dropdown"
               role="listbox"
+              onTouchMove={() => {
+                if (document.activeElement instanceof HTMLInputElement) {
+                  keepSuggestionsOpenOnBlurRef.current = true;
+                  document.activeElement.blur();
+                }
+              }}
             >
               <div
                 className={`autocomplete-columns cols-${activeAutocompleteGroups.length}`}
@@ -941,6 +1344,115 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
               </div>
             </div>
           )}
+          {showSuggestions &&
+            filters.searchTerm.trim().length < 2 &&
+            (Boolean(onRequestUserLocation) || recentSearches.length > 0) && (
+              <div
+                className="autocomplete-dropdown recent-searches-dropdown"
+                role="listbox"
+                aria-label="חיפושים מהירים ואחרונים"
+                onTouchMove={() => {
+                  if (document.activeElement instanceof HTMLInputElement) {
+                    keepSuggestionsOpenOnBlurRef.current = true;
+                    document.activeElement.blur();
+                  }
+                }}
+              >
+                {onRequestUserLocation && (
+                  <button
+                    type="button"
+                    className="autocomplete-item gps-quick-item"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setShowSuggestions(false);
+                      onRequestUserLocation();
+                    }}
+                  >
+                    <div className="ac-main-line">
+                      <span className="ac-kind-tag kind-address">GPS</span>
+                      <span className="ac-text-col">
+                        <strong className="ac-primary-text">
+                          {isLocatingUser
+                            ? '⏳ מאתר את המיקום שלך...'
+                            : '🎯 גנים בסביבתי (המיקום שלי)'}
+                        </strong>
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                {recentSearches.length > 0 && (
+                  <div className="recent-searches-section">
+                    <div className="autocomplete-group-header">
+                      <span>🕒 חיפושים אחרונים ({recentSearches.length})</span>
+                      <button
+                        type="button"
+                        className="recent-clear-btn"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          clearRecentSearches();
+                          setRecentSearches([]);
+                        }}
+                      >
+                        ניקוי
+                      </button>
+                    </div>
+                    <div className="autocomplete-group-list recent-searches-scroll-list">
+                      {recentSearches.map((rec, idx) => {
+                        const isSymbol =
+                          rec.kind === 'daycare' && rec.matched_by === 'symbol';
+                        const badgeClass = isSymbol
+                          ? 'kind-symbol'
+                          : rec.kind === 'city'
+                            ? 'kind-city'
+                            : rec.kind === 'address'
+                              ? 'kind-address'
+                              : rec.kind === 'street'
+                                ? 'kind-street'
+                                : 'kind-daycare';
+                        const badgeText = isSymbol
+                          ? 'סמל'
+                          : rec.kind === 'city'
+                            ? 'יישוב'
+                            : rec.kind === 'address'
+                              ? 'כתובת'
+                              : rec.kind === 'street'
+                                ? 'רחוב'
+                                : 'גן';
+                        return (
+                          <button
+                            key={`recent-${idx}-${rec.kind}-${rec.label_he}`}
+                            type="button"
+                            className="autocomplete-item"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectSuggestion(rec);
+                            }}
+                          >
+                            <div className="ac-main-line">
+                              <span className={`ac-kind-tag ${badgeClass}`}>
+                                {badgeText}
+                              </span>
+                              <span className="ac-text-col">
+                                <strong className="ac-primary-text">
+                                  {rec.label_he}
+                                </strong>
+                                {rec.sublabel_he &&
+                                  rec.sublabel_he !== rec.label_he && (
+                                    <span className="ac-sub-line">
+                                      {rec.sublabel_he}
+                                    </span>
+                                  )}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
         </div>
       </div>
 
@@ -949,17 +1461,31 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
           {/* תצוגת מובייל (<768px): סרגל קומפקטי ללא גלילה רוחבית + שורת כתובת נפרדת */}
           <div className="mobile-filters-controls">
             <div className="mobile-filters-toolbar">
+              {/* פינה ימנית קבועה: אייקון סינון סטנדרטי (משפך) בלבד */}
               <button
                 type="button"
-                className={`mobile-filter-sheet-btn ${activeCategoryCount > 0 ? 'active' : ''}`}
+                className={`mobile-filter-sheet-btn icon-only ${activeCategoryCount > 0 ? 'active' : ''}`}
                 aria-expanded={mobileSheetOpen}
                 aria-label="פתיחת חלונית סינון מסגרות"
+                title="סינון מסגרות"
                 onClick={() => {
                   setOpenDialog(null);
                   setMobileSheetOpen(true);
                 }}
               >
-                <span>🎛️ סינון</span>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                </svg>
                 {activeCategoryCount > 0 && (
                   <span className="mobile-filter-count-badge">
                     {activeCategoryCount}
@@ -967,39 +1493,116 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                 )}
               </button>
 
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={openDialog === 'color_mode'}
-                className={`mobile-color-mode-btn ${openDialog === 'color_mode' ? 'open' : ''}`}
-                onClick={(e) => handleTriggerClick('color_mode', e)}
-                aria-label="בחירת מצב צביעת סיכות המפה במובייל"
-              >
-                🎨 {activeColorModeMeta.shortLabel}
-              </button>
-
-              {(activeCategoryCount > 0 ||
-                filters.searchTerm.trim() !== '' ||
-                Boolean(addressFilter)) && (
+              <div className="mobile-toolbar-center">
                 <button
                   type="button"
-                  className="mobile-reset-filters-btn"
-                  aria-label="איפוס כל הסינונים"
-                  onClick={() => {
-                    onFiltersChange({
-                      searchTerm: '',
-                      ageGroups: [],
-                      licensing: [],
-                      subsidy: [],
-                      features: [],
-                      priceMin: null,
-                      priceMax: null,
-                      hasPriceOnly: false,
-                    });
-                    onClearAddressFilter?.();
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={openDialog === 'color_mode'}
+                  className={`mobile-color-mode-btn icon-only ${colorMode !== 'relative_price' || openDialog === 'color_mode' ? 'open' : ''}`}
+                  onClick={(e) => handleTriggerClick('color_mode', e)}
+                  aria-label={`בחירת מצב צביעת סיכות המפה במובייל (${activeColorModeMeta.shortLabel})`}
+                  title={`צביעת מפה: ${activeColorModeMeta.shortLabel}`}
                 >
-                  ✕ איפוס
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" />
+                    <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" />
+                    <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" />
+                    <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" />
+                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.68-.75 1.68-1.68 0-.43-.17-.83-.44-1.13-.29-.31-.44-.71-.44-1.13 0-.93.75-1.68 1.68-1.68H16c3.31 0 6-2.69 6-6 0-4.96-4.49-8.38-10-8.38z" />
+                  </svg>
+                </button>
+
+                {savedCount > 0 && (
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={openDialog === 'saved_menu'}
+                    className={`mobile-saved-chip-btn ${savedOnly || openDialog === 'saved_menu' ? 'active' : ''}`}
+                    aria-label={`תפריט מסגרות שמורות והשוואה (${savedCount})`}
+                    onClick={(e) => handleTriggerClick('saved_menu', e)}
+                  >
+                    <HeartIcon filled={true} size={13} className="inline-heart-svg" />
+                    <span>({savedCount}) ▾</span>
+                  </button>
+                )}
+
+                {(activeCategoryCount > 0 ||
+                  filters.searchTerm.trim() !== '' ||
+                  Boolean(addressFilter)) && (
+                  <button
+                    type="button"
+                    className="mobile-reset-filters-btn icon-only"
+                    aria-label="איפוס כל הסינונים"
+                    title="איפוס כל הסינונים"
+                    onClick={() => {
+                      onFiltersChange({
+                        searchTerm: '',
+                        ageGroups: [],
+                        licensing: [],
+                        subsidy: [],
+                        features: [],
+                        priceMin: null,
+                        priceMax: null,
+                        hasPriceOnly: false,
+                      });
+                      onClearAddressFilter?.();
+                    }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+
+              {/* פינה שמאלית קבועה: אייקון מיון ממורכז בלבד */}
+              {onSortModeChange && (
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={openDialog === 'mobile_sort'}
+                  className={`mobile-sort-icon-btn ${sortMode !== 'name_asc' || openDialog === 'mobile_sort' ? 'active' : ''}`}
+                  aria-label="מיון רשימת המסגרות במובייל"
+                  title="מיון רשימה"
+                  onClick={(e) => handleTriggerClick('mobile_sort', e)}
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m3 8 4-4 4 4" />
+                    <path d="M7 4v16" />
+                    <path d="m21 16-4 4-4-4" />
+                    <path d="M17 20V4" />
+                  </svg>
                 </button>
               )}
             </div>
@@ -1105,6 +1708,20 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   ? `(${filters.features.length})`
                   : ''}
               </button>
+
+              {savedCount > 0 && (
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={openDialog === 'saved_menu'}
+                  className={`filter-selector saved-filter-selector ${savedOnly ? 'active' : ''} ${openDialog === 'saved_menu' ? 'open' : ''}`}
+                  aria-label={`תפריט מסגרות שמורות והשוואה (${savedCount})`}
+                  onClick={(e) => handleTriggerClick('saved_menu', e)}
+                >
+                  <HeartIcon filled={true} size={14} className="inline-heart-svg" />
+                  <span>שמורים ({savedCount})</span>
+                </button>
+              )}
 
               {addressFilter && (
                 <div className="radius-selector-group">
@@ -1310,6 +1927,40 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                   <div className="mobile-sheet-section-title">
                     מחיר חודשי (₪)
                   </div>
+                  {histogramBins.length > 0 && (
+                    <svg
+                      className="price-histogram-svg mobile-price-histogram"
+                      viewBox="0 0 160 36"
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label="התפלגות מחירי המסגרות באזור"
+                    >
+                      {histogramBins.map((bin, idx) => {
+                        const curMin = filters.priceMin ?? PRICE_SLIDER_MIN;
+                        const curMax = filters.priceMax ?? PRICE_SLIDER_MAX;
+                        const inRange =
+                          bin.binMax > curMin && bin.binMin <= curMax;
+                        const barH = Math.max(1.5, (bin.heightPct / 100) * 34);
+                        return (
+                          <rect
+                            key={idx}
+                            x={idx * 10 + 1}
+                            y={36 - barH}
+                            width={8}
+                            height={barH}
+                            rx={1.5}
+                            className={
+                              bin.count === 0
+                                ? 'hist-bar-empty'
+                                : inRange
+                                  ? 'hist-bar-active'
+                                  : 'hist-bar-muted'
+                            }
+                          />
+                        );
+                      })}
+                    </svg>
+                  )}
                   <div className="price-inputs-row">
                     <label className="price-num-field">
                       <span>מ-₪</span>
@@ -1319,19 +1970,43 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                         min={PRICE_SLIDER_MIN}
                         max={PRICE_SLIDER_MAX}
                         step={PRICE_SLIDER_STEP}
-                        value={filters.priceMin ?? PRICE_SLIDER_MIN}
+                        value={priceMinText}
                         onChange={(e) => {
-                          const nextMin = Number(e.target.value);
-                          if (!Number.isFinite(nextMin)) return;
+                          isEditingPriceRef.current = true;
+                          const raw = e.target.value;
+                          setPriceMinText(raw);
+                          if (raw.trim() === '') return;
+                          const nextMin = Number(raw);
                           const curMax = filters.priceMax ?? PRICE_SLIDER_MAX;
+                          if (
+                            Number.isFinite(nextMin) &&
+                            nextMin >= PRICE_SLIDER_MIN &&
+                            nextMin <= curMax
+                          ) {
+                            onFiltersChange({
+                              ...filters,
+                              priceMin: nextMin <= PRICE_SLIDER_MIN ? null : nextMin,
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          isEditingPriceRef.current = false;
+                          const parsed = Number(priceMinText.trim());
+                          const curMax = filters.priceMax ?? PRICE_SLIDER_MAX;
+                          if (priceMinText.trim() === '' || !Number.isFinite(parsed)) {
+                            onFiltersChange({ ...filters, priceMin: null });
+                            setPriceMinText(String(PRICE_SLIDER_MIN));
+                            return;
+                          }
                           const clamped = Math.max(
                             PRICE_SLIDER_MIN,
-                            Math.min(nextMin, curMax)
+                            Math.min(parsed, curMax)
                           );
                           onFiltersChange({
                             ...filters,
                             priceMin: clamped <= PRICE_SLIDER_MIN ? null : clamped,
                           });
+                          setPriceMinText(String(clamped));
                         }}
                       />
                     </label>
@@ -1344,19 +2019,43 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
                         min={PRICE_SLIDER_MIN}
                         max={PRICE_SLIDER_MAX}
                         step={PRICE_SLIDER_STEP}
-                        value={filters.priceMax ?? PRICE_SLIDER_MAX}
+                        value={priceMaxText}
                         onChange={(e) => {
-                          const nextMax = Number(e.target.value);
-                          if (!Number.isFinite(nextMax)) return;
+                          isEditingPriceRef.current = true;
+                          const raw = e.target.value;
+                          setPriceMaxText(raw);
+                          if (raw.trim() === '') return;
+                          const nextMax = Number(raw);
                           const curMin = filters.priceMin ?? PRICE_SLIDER_MIN;
+                          if (
+                            Number.isFinite(nextMax) &&
+                            nextMax >= curMin &&
+                            nextMax <= PRICE_SLIDER_MAX
+                          ) {
+                            onFiltersChange({
+                              ...filters,
+                              priceMax: nextMax >= PRICE_SLIDER_MAX ? null : nextMax,
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          isEditingPriceRef.current = false;
+                          const parsed = Number(priceMaxText.trim());
+                          const curMin = filters.priceMin ?? PRICE_SLIDER_MIN;
+                          if (priceMaxText.trim() === '' || !Number.isFinite(parsed)) {
+                            onFiltersChange({ ...filters, priceMax: null });
+                            setPriceMaxText(String(PRICE_SLIDER_MAX));
+                            return;
+                          }
                           const clamped = Math.min(
                             PRICE_SLIDER_MAX,
-                            Math.max(nextMax, curMin)
+                            Math.max(parsed, curMin)
                           );
                           onFiltersChange({
                             ...filters,
                             priceMax: clamped >= PRICE_SLIDER_MAX ? null : clamped,
                           });
+                          setPriceMaxText(String(clamped));
                         }}
                       />
                     </label>

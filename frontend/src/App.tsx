@@ -15,21 +15,11 @@ import {
   MapViewportBounds,
 } from './components/map/DaycareMap';
 
-const DaycareProfileModal = lazy(() =>
-  import('./components/daycare/DaycareProfileModal').then((m) => ({
-    default: m.DaycareProfileModal,
-  }))
-);
-const ParentReportWizardModal = lazy(() =>
-  import('./components/crowdsourcing/ParentReportWizardModal').then((m) => ({
-    default: m.ParentReportWizardModal,
-  }))
-);
-const CorrectionRequestModal = lazy(() =>
-  import('./components/crowdsourcing/CorrectionRequestModal').then((m) => ({
-    default: m.CorrectionRequestModal,
-  }))
-);
+import { DaycareProfileModal } from './components/daycare/DaycareProfileModal';
+import { DaycareCompareModal } from './components/daycare/DaycareCompareModal';
+import { ParentReportWizardModal } from './components/crowdsourcing/ParentReportWizardModal';
+import { CorrectionRequestModal } from './components/crowdsourcing/CorrectionRequestModal';
+
 const AdminDashboardModal = lazy(() =>
   import('./components/admin/AdminDashboardModal').then((m) => ({
     default: m.AdminDashboardModal,
@@ -42,7 +32,17 @@ import {
   fetchDaycaresList,
   filterDaycaresClientSide,
   geocodeFreeAddress,
+  prefetchDaycareDetails,
 } from './services/api-client';
+import {
+  DaycareSortMode,
+  loadSavedDaycareIds,
+  parseWorkspaceUrlParams,
+  saveSavedDaycareIds,
+  serializeWorkspaceUrlParams,
+  sortDaycares,
+  toggleSavedDaycareId,
+} from './utils/discovery-helpers';
 import { downloadDaycaresExcel } from './utils/excel-export';
 
 function distanceMeters(
@@ -111,16 +111,68 @@ function computeRobustCityBounds(
 }
 
 const DearChildWorkspace: React.FC = () => {
+  const initialUrlState = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseWorkspaceUrlParams(window.location.search)
+        : null,
+    []
+  );
+
   const [allDaycares, setAllDaycares] = useState<DaycareDetailDto[]>([]);
   const [isLoadingDaycares, setIsLoadingDaycares] = useState<boolean>(true);
   const [colorMode, setColorMode] = useState<MapColorMode>('relative_price');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [flyToTarget, setFlyToTarget] = useState<MapFlyToTarget | null>(null);
-  const [addressPin, setAddressPin] = useState<AddressPin | null>(null);
-  const [addressRadiusMeters, setAddressRadiusMeters] = useState<number>(1000);
+  const [visitedIds, setVisitedIds] = useState<string[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    const local = loadSavedDaycareIds();
+    const fromUrl =
+      typeof window !== 'undefined'
+        ? parseWorkspaceUrlParams(window.location.search).savedIdsFromUrl
+        : [];
+    if (fromUrl.length > 0) {
+      return saveSavedDaycareIds([...fromUrl, ...local]);
+    }
+    return local;
+  });
+  const [savedOnly, setSavedOnly] = useState<boolean>(() =>
+    Boolean(
+      initialUrlState &&
+        (initialUrlState.savedOnly ||
+          initialUrlState.savedIdsFromUrl.length > 0)
+    )
+  );
+  const [sortMode, setSortMode] = useState<DaycareSortMode>(() => {
+    if (initialUrlState?.sortMode) return initialUrlState.sortMode;
+    if (initialUrlState?.addressPin) return 'distance_asc';
+    return 'name_asc';
+  });
+  const [flyToTarget, setFlyToTarget] = useState<MapFlyToTarget | null>(() =>
+    initialUrlState?.addressPin
+      ? {
+          lat: initialUrlState.addressPin.lat,
+          lon: initialUrlState.addressPin.lon,
+          bounds: boundsFromRadius(
+            initialUrlState.addressPin.lat,
+            initialUrlState.addressPin.lon,
+            initialUrlState.addressRadiusMeters ?? 1000
+          ),
+          maxZoom: 17,
+        }
+      : null
+  );
+  const [addressPin, setAddressPin] = useState<AddressPin | null>(
+    () => initialUrlState?.addressPin ?? null
+  );
+  const [addressRadiusMeters, setAddressRadiusMeters] = useState<number>(
+    () => initialUrlState?.addressRadiusMeters ?? 1000
+  );
   const [viewportBounds, setViewportBounds] =
     useState<MapViewportBounds | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
 
   // תצוגת מובייל וטאבלט צר: ברירת מחדל משולבת (מפה למעלה + רשימה למטה), עם מעבר למפה מלאה או רשימה מלאה
   const [mobilePane, setMobilePane] = useState<'split' | 'list' | 'map'>('split');
@@ -131,12 +183,19 @@ const DearChildWorkspace: React.FC = () => {
   const [termsOpen, setTermsOpen] = useState<boolean>(false);
   const [apiMcpOpen, setApiMcpOpen] = useState<boolean>(false);
   const [feedbackOpen, setFeedbackOpen] = useState<boolean>(false);
+  const [compareOpen, setCompareOpen] = useState<boolean>(false);
   const [adminOpen, setAdminOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('admin') === '1';
   });
   const [profileDaycare, setProfileDaycare] =
     useState<DaycareDetailDto | null>(null);
+  const [profileNavList, setProfileNavList] = useState<DaycareDetailDto[]>([]);
+  const [isLocatingUser, setIsLocatingUser] = useState<boolean>(false);
+  const [locationNoticeHe, setLocationNoticeHe] = useState<string | null>(null);
+  const locationToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [reportModalState, setReportModalState] = useState<{
     open: boolean;
     daycare: DaycareDetailDto | null;
@@ -149,27 +208,77 @@ const DearChildWorkspace: React.FC = () => {
   const [correctionDaycare, setCorrectionDaycare] =
     useState<DaycareDetailDto | null>(null);
 
-  const [filters, setFilters] = useState<ActiveFilters>({
+  const [filters, setFilters] = useState<ActiveFilters>(() => ({
     searchTerm: '',
-    ageGroups: [],
-    licensing: [],
-    subsidy: [],
-    features: [],
-    priceMin: null,
-    priceMax: null,
-    hasPriceOnly: false,
-  });
+    ageGroups: initialUrlState?.ageGroups ?? [],
+    licensing: initialUrlState?.licensing ?? [],
+    subsidy: initialUrlState?.subsidy ?? [],
+    features: initialUrlState?.features ?? [],
+    priceMin: initialUrlState?.priceMin ?? null,
+    priceMax: initialUrlState?.priceMax ?? null,
+    hasPriceOnly: initialUrlState?.hasPriceOnly ?? false,
+  }));
+
+  useEffect(() => {
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const markVisited = (id: string) => {
+    setVisitedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  const handleToggleSaveId = (id: string) => {
+    setSavedIds((prev) => {
+      const next = toggleSavedDaycareId(id, prev);
+      if (next.length === 0) {
+        setSavedOnly(false);
+      }
+      return next;
+    });
+  };
+
+  const handleClearAllSaved = () => {
+    setSavedIds([]);
+    saveSavedDaycareIds([]);
+    setSavedOnly(false);
+    setCompareOpen(false);
+  };
 
   const activeProfileIdRef = useRef<string | null>(null);
 
   const closeProfileModal = () => {
     activeProfileIdRef.current = null;
     setProfileDaycare(null);
+    setProfileNavList([]);
   };
 
-  // פתיחת כרטיס גן מלא עם טעינת נתוני 5 הבלוקים מה-Backend (כולל הגנה מפני stale fetch)
-  const handleOpenFullProfile = async (daycare: DaycareDetailDto) => {
+  const showLocationNotice = (msg: string) => {
+    setLocationNoticeHe(msg);
+    if (locationToastTimerRef.current) {
+      clearTimeout(locationToastTimerRef.current);
+    }
+    locationToastTimerRef.current = setTimeout(() => {
+      setLocationNoticeHe(null);
+    }, 4500);
+  };
+
+  // פתיחת כרטיס גן מלא עם טעינת נתוני 5 הבלוקים מה-Backend ושמירת Snapshot של הרשימה לדפדוף "הקודם / הבא"
+  const handleOpenFullProfile = async (
+    daycare: DaycareDetailDto,
+    options?: { preserveNavList?: boolean; snapshotList?: DaycareDetailDto[] }
+  ) => {
     activeProfileIdRef.current = daycare.id;
+    markVisited(daycare.id);
+    if (!options?.preserveNavList) {
+      const baseList = options?.snapshotList ?? [];
+      if (baseList.some((d) => d.id === daycare.id)) {
+        setProfileNavList(baseList);
+      } else {
+        setProfileNavList([daycare]);
+      }
+    }
     setProfileDaycare(daycare);
     const detailed = await fetchDaycareDetails(daycare.id);
     if (detailed && activeProfileIdRef.current === daycare.id) {
@@ -207,19 +316,35 @@ const DearChildWorkspace: React.FC = () => {
     };
   }, []);
 
-  // הקלדה בשורת החיפוש (Autocomplete) לא מסננת או מעלימה גנים מהמפה ומהרשימה בזמן ההקלדה — רק בחירה או פילטרים מסננים
-  const filteredItems = useMemo(
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
+
+  // סינון לפני פילטר מחיר — עבור היסטוגרמת התפלגות המחירים החיה באזור
+  const baseNonPriceFiltered = useMemo(
     () =>
       filterDaycaresClientSide(allDaycares, {
         ...filters,
         searchTerm: '',
+        priceMin: null,
+        priceMax: null,
+        hasPriceOnly: false,
       }),
     [allDaycares, filters]
   );
 
+  // הקלדה בשורת החיפוש (Autocomplete) לא מסננת או מעלימה גנים מהמפה ומהרשימה בזמן ההקלדה — רק בחירה או פילטרים מסננים
+  const filteredItems = useMemo(() => {
+    const base = filterDaycaresClientSide(allDaycares, {
+      ...filters,
+      searchTerm: '',
+    });
+    if (!savedOnly) return base;
+    return base.filter((it) => savedSet.has(it.id));
+  }, [allDaycares, filters, savedOnly, savedSet]);
+
   // סנכרון רשימת המוסדות בצד ימין:
-  // 1) כשיש כתובת + רדיוס פעילים — הרדיוס גובר על גבולות המפה (אפשרות א׳)
-  // 2) כשאין כתובת — הרשימה מסונכרנת דינמית לגבולות המפה הנראים
+  // 1) כשמצב "שמורים בלבד" פעיל ללא כתובת — מציגים את כלל המסגרות השמורות
+  // 2) כשיש כתובת + רדיוס פעילים — הרדיוס גובר על גבולות המפה (אפשרות א׳)
+  // 3) כשאין כתובת — הרשימה מסונכרנת דינמית לגבולות המפה הנראים
   const tableItems = useMemo(() => {
     if (addressPin) {
       return filteredItems.filter(
@@ -227,6 +352,9 @@ const DearChildWorkspace: React.FC = () => {
           distanceMeters(addressPin.lat, addressPin.lon, item.lat, item.lon) <=
           addressRadiusMeters
       );
+    }
+    if (savedOnly) {
+      return filteredItems;
     }
     if (!viewportBounds) {
       return filteredItems;
@@ -238,7 +366,79 @@ const DearChildWorkspace: React.FC = () => {
         item.lon >= viewportBounds.west &&
         item.lon <= viewportBounds.east
     );
-  }, [filteredItems, addressPin, addressRadiusMeters, viewportBounds]);
+  }, [filteredItems, addressPin, addressRadiusMeters, viewportBounds, savedOnly]);
+
+  const areaPriceSamplesNis = useMemo(() => {
+    const areaSubset = addressPin
+      ? baseNonPriceFiltered.filter(
+          (item) =>
+            distanceMeters(addressPin.lat, addressPin.lon, item.lat, item.lon) <=
+            addressRadiusMeters
+        )
+      : viewportBounds
+        ? baseNonPriceFiltered.filter(
+            (item) =>
+              item.lat >= viewportBounds.south &&
+              item.lat <= viewportBounds.north &&
+              item.lon >= viewportBounds.west &&
+              item.lon <= viewportBounds.east
+          )
+        : baseNonPriceFiltered;
+    return areaSubset
+      .map((it) => it.headline_price_nis)
+      .filter((p): p is number => p !== null);
+  }, [baseNonPriceFiltered, addressPin, addressRadiusMeters, viewportBounds]);
+
+  const orderedTableItems = useMemo(
+    () =>
+      sortDaycares(
+        tableItems,
+        sortMode,
+        addressPin,
+        sortMode === 'name_asc'
+      ),
+    [tableItems, sortMode, addressPin]
+  );
+
+  const savedDaycareObjects = useMemo(
+    () =>
+      savedIds
+        .map((id) => allDaycares.find((d) => d.id === id))
+        .filter((d): d is DaycareDetailDto => Boolean(d)),
+    [savedIds, allDaycares]
+  );
+
+  // סנכרון URL קל עם Debounce לשיתוף חיפושים ופילטרים
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = setTimeout(() => {
+      const qs = serializeWorkspaceUrlParams({
+        filters,
+        sortMode,
+        savedOnly,
+        addressPin,
+        addressRadiusMeters,
+        daycareId: profileDaycare?.id ?? null,
+        admin: adminOpen,
+      });
+      const nextUrl = qs
+        ? `${window.location.pathname}?${qs}`
+        : window.location.pathname;
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (nextUrl !== currentUrl) {
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    filters,
+    sortMode,
+    savedOnly,
+    addressPin,
+    addressRadiusMeters,
+    profileDaycare?.id,
+    adminOpen,
+  ]);
 
   // חישוב חציון המחיר הפרטי לפי רשימת המוסדות המסוננת הפעילה (כולל רדיוס כתובת אם נבחרה)
   const areaMedianPriceNis = useMemo<number | null>(() => {
@@ -330,6 +530,7 @@ const DearChildWorkspace: React.FC = () => {
     const lon = geocoded?.lon ?? suggestion.lon;
     if (lat !== null && lon !== null) {
       setAddressPin({ label: suggestion.label_he, lat, lon });
+      setSortMode('distance_asc');
       setFlyToTarget({
         lat,
         lon,
@@ -350,6 +551,7 @@ const DearChildWorkspace: React.FC = () => {
         lat: geocoded.lat,
         lon: geocoded.lon,
       });
+      setSortMode('distance_asc');
       setFlyToTarget({
         lat: geocoded.lat,
         lon: geocoded.lon,
@@ -362,6 +564,75 @@ const DearChildWorkspace: React.FC = () => {
       });
       setMobilePane((prev) => (prev === 'list' ? 'split' : prev));
     }
+  };
+
+  // התמקדות במיקום ה-GPS הנוכחי של המשתמש בדפדפן בלבד (מהיר, עם אינדיקציית טעינה וללא שמירת קואורדינטות בשום שרת — Zero-PII)
+  const handleRequestUserLocation = () => {
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      showLocationNotice(
+        'איתור מיקום זמין בגישה מאובטחת (HTTPS) או מ-localhost.'
+      );
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      showLocationNotice('הדפדפן אינו תומך באיתור מיקום אוטומטי.');
+      return;
+    }
+    if (isLocatingUser) return;
+    setIsLocatingUser(true);
+    setLocationNoticeHe(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsLocatingUser(false);
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        setSelectedId(null);
+        setAddressPin({ label: 'המיקום שלי', lat, lon });
+        setSortMode('distance_asc');
+        setFlyToTarget({
+          lat,
+          lon,
+          bounds: boundsFromRadius(lat, lon, addressRadiusMeters),
+          maxZoom: 17,
+        });
+        setMobilePane((prev) => (prev === 'list' ? 'split' : prev));
+      },
+      (err) => {
+        setIsLocatingUser(false);
+        if (err?.code === 1) {
+          showLocationNotice(
+            'לא ניתנה הרשאת מיקום — אשרו גישה למיקום בהגדרות הדפדפן.'
+          );
+        } else if (err?.code === 2) {
+          showLocationNotice('לא ניתן לאתר מיקום — ודאו ששירותי המיקום (GPS) פעילים.');
+        } else {
+          showLocationNotice('איתור המיקום ארך זמן רב מדי — נסו שוב או חפשו כתובת.');
+        }
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
+    );
+  };
+
+  const handleClearAddressPin = () => {
+    setAddressPin(null);
+    setSelectedId(null);
+    setSortMode((prev) => (prev === 'distance_asc' ? 'name_asc' : prev));
+  };
+
+  const handleResetAllFilters = () => {
+    setFilters({
+      searchTerm: '',
+      ageGroups: [],
+      licensing: [],
+      subsidy: [],
+      features: [],
+      priceMin: null,
+      priceMax: null,
+      hasPriceOnly: false,
+    });
+    setSavedOnly(false);
+    handleClearAddressPin();
   };
 
   const handleAddressRadiusChange = (nextRadiusMeters: number) => {
@@ -404,6 +675,7 @@ const DearChildWorkspace: React.FC = () => {
       termsOpen ||
       apiMcpOpen ||
       feedbackOpen ||
+      compareOpen ||
       adminOpen;
     if (!selectedId || anyModalOpen) return;
     const handleEscClearSelection = (e: KeyboardEvent) => {
@@ -423,8 +695,35 @@ const DearChildWorkspace: React.FC = () => {
     termsOpen,
     apiMcpOpen,
     feedbackOpen,
+    compareOpen,
     adminOpen,
   ]);
+
+  const hasAnyActiveFilter =
+    filters.ageGroups.length > 0 ||
+    filters.licensing.length > 0 ||
+    filters.subsidy.length > 0 ||
+    filters.features.length > 0 ||
+    filters.priceMin !== null ||
+    filters.priceMax !== null ||
+    Boolean(filters.hasPriceOnly) ||
+    savedOnly ||
+    Boolean(addressPin);
+
+  const activeNavList =
+    profileNavList.length > 0 ? profileNavList : orderedTableItems;
+  const profileIndex = profileDaycare
+    ? activeNavList.findIndex((d) => d.id === profileDaycare.id)
+    : -1;
+  const navigateProfileBy = (delta: number) => {
+    if (profileIndex < 0) return;
+    const nextIdx = profileIndex + delta;
+    if (nextIdx < 0 || nextIdx >= activeNavList.length) return;
+    const target = activeNavList[nextIdx];
+    setSelectedId(target.id);
+    setFlyToTarget({ lat: target.lat, lon: target.lon, zoom: 17 });
+    void handleOpenFullProfile(target, { preserveNavList: true });
+  };
 
   // ייצוא תוצאות החיפוש לקובץ Excel מעוצב (.xlsx) בעברית (RTL)
   const handleExportExcel = () => {
@@ -467,25 +766,60 @@ const DearChildWorkspace: React.FC = () => {
               : null
           }
           onAddressRadiusChange={handleAddressRadiusChange}
-          onClearAddressFilter={() => {
-            setAddressPin(null);
-            setSelectedId(null);
-          }}
+          onClearAddressFilter={handleClearAddressPin}
           resultsCount={tableItems.length}
+          sortMode={sortMode}
+          onSortModeChange={setSortMode}
+          savedCount={savedIds.length}
+          savedOnly={savedOnly}
+          onToggleSavedOnly={() => setSavedOnly((v) => !v)}
+          onOpenCompare={() => setCompareOpen(true)}
+          onClearAllSaved={handleClearAllSaved}
+          onRequestUserLocation={handleRequestUserLocation}
+          isLocatingUser={isLocatingUser}
+          priceSamplesNis={areaPriceSamplesNis}
         />
 
         <div className={`split-view-grid mobile-mode-${mobilePane}`}>
           {/* חצי ימני ב-RTL: הטבלה הנגישה (ת"י 5568 AA) וכרטיס הגן הנפתח */}
           <DaycareListTable
-            items={tableItems}
+            items={orderedTableItems}
             isLoading={isLoadingDaycares}
             isPreSorted={true}
+            visibilityKey={mobilePane}
             selectedId={selectedId}
             hoveredId={hoveredId}
             cityMedianPriceNis={areaMedianPriceNis}
+            sortMode={sortMode}
+            onSortModeChange={setSortMode}
+            referencePoint={addressPin}
+            savedIds={savedIds}
+            onToggleSaveId={handleToggleSaveId}
+            hasActiveFilters={hasAnyActiveFilter}
+            hasPriceOnlyFilter={Boolean(
+              filters.hasPriceOnly ||
+                filters.priceMin !== null ||
+                filters.priceMax !== null
+            )}
+            activeRadiusMeters={addressPin ? addressRadiusMeters : null}
+            onExpandRadius={handleAddressRadiusChange}
+            onDisablePriceOnlyFilter={() =>
+              setFilters((prev) => ({
+                ...prev,
+                hasPriceOnly: false,
+                priceMin: null,
+                priceMax: null,
+              }))
+            }
+            onResetAllFilters={handleResetAllFilters}
+            onPrefetchDaycare={prefetchDaycareDetails}
             onSelectId={handleSelectIdFromTable}
             onHoverId={setHoveredId}
-            onOpenFullProfile={handleOpenFullProfile}
+            onOpenFullProfile={(daycare) =>
+              handleOpenFullProfile(daycare, {
+                snapshotList: orderedTableItems,
+              })
+            }
             onReportForDaycare={(daycare) =>
               setReportModalState({
                 open: true,
@@ -502,15 +836,30 @@ const DearChildWorkspace: React.FC = () => {
             items={filteredItems}
             selectedId={selectedId}
             hoveredId={hoveredId}
+            visitedIds={visitedIds}
+            savedIds={savedIds}
+            onToggleSaveId={handleToggleSaveId}
+            isMobileFullMap={isMobileViewport && mobilePane === 'map'}
             colorMode={colorMode}
             cityMedianPriceNis={cityMedianPriceNis}
             flyToTarget={flyToTarget}
             addressPin={addressPin}
             addressRadiusMeters={addressRadiusMeters}
             onViewportBoundsChange={setViewportBounds}
-            onClearAddressPin={() => setAddressPin(null)}
-            onSelectDaycare={(daycare) => setSelectedId(daycare ? daycare.id : null)}
-            onOpenFullProfile={handleOpenFullProfile}
+            onClearAddressPin={handleClearAddressPin}
+            onRequestUserLocation={handleRequestUserLocation}
+            isLocatingUser={isLocatingUser}
+            locationNoticeHe={locationNoticeHe}
+            onPrefetchDaycare={prefetchDaycareDetails}
+            onSelectDaycare={(daycare) => {
+              if (daycare) markVisited(daycare.id);
+              setSelectedId(daycare ? daycare.id : null);
+            }}
+            onOpenFullProfile={(daycare) =>
+              handleOpenFullProfile(daycare, {
+                snapshotList: orderedTableItems,
+              })
+            }
             onReportPriceForDaycare={(daycare) =>
               setReportModalState({
                 open: true,
@@ -565,82 +914,116 @@ const DearChildWorkspace: React.FC = () => {
         </div>
       </main>
 
-      {/* מודאלים נטענים עצלה (React.lazy) רק בעת פתיחה להקטנת הבאנדל הראשוני */}
-      <Suspense fallback={null}>
-        {profileDaycare && (
-          <DaycareProfileModal
-            daycare={profileDaycare}
-            onClose={closeProfileModal}
-            onOpenReportModal={(daycare, initialWithdrawMode = false) => {
-              setReportModalState({
-                open: true,
-                daycare,
-                withdrawMode: initialWithdrawMode,
-              });
-            }}
-            onOpenCorrectionModal={(daycare) => {
-              setCorrectionDaycare(daycare);
-            }}
-          />
-        )}
+      {/* מודאלי ההורים נטענים מיידית (0ms בלחיצה ראשונה); רק מסך הניהול (Admin) וייצוא האקסל נטענים עצלה */}
+      {compareOpen && (
+        <DaycareCompareModal
+          open={compareOpen}
+          daycares={savedDaycareObjects}
+          cityMedianPriceNis={areaMedianPriceNis}
+          referencePoint={addressPin}
+          onClose={() => setCompareOpen(false)}
+          onRemoveDaycare={(id) => handleToggleSaveId(id)}
+          onOpenFullProfile={handleOpenFullProfile}
+        />
+      )}
 
-        {reportModalState.open && (
-          <ParentReportWizardModal
-            open={reportModalState.open}
-            initialDaycare={reportModalState.daycare}
-            allDaycares={allDaycares}
-            initialWithdrawMode={reportModalState.withdrawMode}
-            cityMedianPriceNis={cityMedianPriceNis}
-            onClose={() =>
-              setReportModalState((prev) => ({ ...prev, open: false }))
-            }
-            onReportSubmitted={handleReportSubmitted}
-          />
-        )}
+      {profileDaycare && (
+        <DaycareProfileModal
+          daycare={profileDaycare}
+          isSaved={savedSet.has(profileDaycare.id)}
+          onToggleSave={() => handleToggleSaveId(profileDaycare.id)}
+          hasPrev={profileIndex > 0}
+          hasNext={
+            profileIndex >= 0 && profileIndex < activeNavList.length - 1
+          }
+          positionLabel={
+            profileIndex >= 0
+              ? `${(profileIndex + 1).toLocaleString()} מתוך ${activeNavList.length.toLocaleString()}`
+              : null
+          }
+          onNavigatePrev={
+            activeNavList.length > 1
+              ? () => navigateProfileBy(-1)
+              : undefined
+          }
+          onNavigateNext={
+            activeNavList.length > 1
+              ? () => navigateProfileBy(1)
+              : undefined
+          }
+          referencePoint={addressPin}
+          onClose={closeProfileModal}
+          onOpenReportModal={(daycare, initialWithdrawMode = false) => {
+            setReportModalState({
+              open: true,
+              daycare,
+              withdrawMode: initialWithdrawMode,
+            });
+          }}
+          onOpenCorrectionModal={(daycare) => {
+            setCorrectionDaycare(daycare);
+          }}
+        />
+      )}
 
-        {correctionDaycare && (
-          <CorrectionRequestModal
-            daycare={correctionDaycare}
-            onClose={() => setCorrectionDaycare(null)}
-          />
-        )}
+      {reportModalState.open && (
+        <ParentReportWizardModal
+          open={reportModalState.open}
+          initialDaycare={reportModalState.daycare}
+          allDaycares={allDaycares}
+          initialWithdrawMode={reportModalState.withdrawMode}
+          cityMedianPriceNis={cityMedianPriceNis}
+          onClose={() =>
+            setReportModalState((prev) => ({ ...prev, open: false }))
+          }
+          onReportSubmitted={handleReportSubmitted}
+        />
+      )}
 
-        {onboardingOpen && (
-          <OnboardingModal
-            open={onboardingOpen}
-            onCloseAndSearch={() => setOnboardingOpen(false)}
-          />
-        )}
+      {correctionDaycare && (
+        <CorrectionRequestModal
+          daycare={correctionDaycare}
+          onClose={() => setCorrectionDaycare(null)}
+        />
+      )}
 
-        {parentGuideOpen && (
-          <ParentGuideModal
-            open={parentGuideOpen}
-            onClose={() => setParentGuideOpen(false)}
-          />
-        )}
+      {onboardingOpen && (
+        <OnboardingModal
+          open={onboardingOpen}
+          onCloseAndSearch={() => setOnboardingOpen(false)}
+        />
+      )}
 
-        {termsOpen && (
-          <TermsAndPrivacyModal
-            open={termsOpen}
-            onClose={() => setTermsOpen(false)}
-          />
-        )}
+      {parentGuideOpen && (
+        <ParentGuideModal
+          open={parentGuideOpen}
+          onClose={() => setParentGuideOpen(false)}
+        />
+      )}
 
-        {apiMcpOpen && (
-          <ApiAndMcpModal
-            open={apiMcpOpen}
-            onClose={() => setApiMcpOpen(false)}
-          />
-        )}
+      {termsOpen && (
+        <TermsAndPrivacyModal
+          open={termsOpen}
+          onClose={() => setTermsOpen(false)}
+        />
+      )}
 
-        {feedbackOpen && (
-          <FeedbackModal
-            open={feedbackOpen}
-            onClose={() => setFeedbackOpen(false)}
-          />
-        )}
+      {apiMcpOpen && (
+        <ApiAndMcpModal
+          open={apiMcpOpen}
+          onClose={() => setApiMcpOpen(false)}
+        />
+      )}
 
-        {adminOpen && (
+      {feedbackOpen && (
+        <FeedbackModal
+          open={feedbackOpen}
+          onClose={() => setFeedbackOpen(false)}
+        />
+      )}
+
+      {adminOpen && (
+        <Suspense fallback={null}>
           <AdminDashboardModal
             open={adminOpen}
             onClose={() => {
@@ -652,8 +1035,8 @@ const DearChildWorkspace: React.FC = () => {
               }
             }}
           />
-        )}
-      </Suspense>
+        </Suspense>
+      )}
     </div>
   );
 };

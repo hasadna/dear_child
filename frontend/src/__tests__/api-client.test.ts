@@ -244,6 +244,30 @@ describe('API Client & Backend-to-Frontend DTO Adapter', () => {
       features: ['no_sanctions'],
     });
     expect(noSanctions.map((d) => d.id)).not.toContain('d-priv-36');
+
+    // Price range keeps unpriced daycares unless hasPriceOnly is explicitly checked
+    const rangeOnly = filterDaycaresClientSide(all, {
+      ...base,
+      priceMin: 2000,
+      priceMax: 3000,
+      hasPriceOnly: false,
+    });
+    expect(rangeOnly.some((d) => d.display_mode === 'no_price')).toBe(true);
+    expect(
+      rangeOnly.every(
+        (d) =>
+          d.display_mode === 'no_price' ||
+          ((d.headline_price_nis ?? 0) >= 2000 && (d.headline_price_nis ?? 0) <= 3000)
+      )
+    ).toBe(true);
+
+    const rangeWithPriceOnly = filterDaycaresClientSide(all, {
+      ...base,
+      priceMin: 2000,
+      priceMax: 3000,
+      hasPriceOnly: true,
+    });
+    expect(rangeWithPriceOnly.every((d) => d.display_mode !== 'no_price')).toBe(true);
   });
 
   it('maps raw Backend DaycareDetailDto (GET /api/v1/daycares/:id) into full 5-block DTO', async () => {
