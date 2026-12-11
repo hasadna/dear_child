@@ -17,6 +17,8 @@ export interface DaycareListItemDto {
   address: string;
   lat: number;
   lon: number;
+  /** TRUE כשהסיכה משוערת (מרכז הישוב / מרכז הרחוב) ולא במיקום המדויק של המסגרת */
+  is_location_approximated?: boolean;
   target_age_groups: string[];
   age_group_label_he: string;
   is_subsidized: boolean;
@@ -661,6 +663,7 @@ function normalizeBackendListItem(raw: Record<string, unknown>): DaycareDetailDt
     address: String(raw.full_address_public || raw.address || ''),
     lat: Number(loc.lat ?? raw.lat ?? 32.0853),
     lon: Number(loc.lng ?? raw.lon ?? 34.7818),
+    is_location_approximated: Boolean(raw.is_location_approximated),
     target_age_groups: ageGroups,
     age_group_label_he: formatAgeGroupsLabel(ageGroups),
     is_subsidized: isSubsidized,

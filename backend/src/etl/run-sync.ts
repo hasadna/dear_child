@@ -500,12 +500,14 @@ async function main() {
             addressKey: key,
             cityCode: d.cityCode,
             queryText: `${d.streetNameHe}${d.houseNumberPublic ? ` ${d.houseNumberPublic}` : ''}, ${d.cityNameHe}, ישראל`,
+            cityName: d.cityNameHe,
           });
         } else if (!d.lat || !d.lng) {
           geoRequests.push({
             addressKey: `city:${d.cityCode}`,
             cityCode: d.cityCode,
             queryText: `${d.cityNameHe}, ישראל`,
+            cityName: d.cityNameHe,
           });
         }
       }

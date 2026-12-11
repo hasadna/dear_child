@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { resultMatchesSettlement } from './geocode-query-variants.js';
 
 export const ETL_USER_AGENT =
   'Hasadna-DearChild-ETL/1.0 (+https://github.com/hasadna/dear_child)';
@@ -370,6 +371,8 @@ export interface GeocodeRequestItem {
   addressKey: string;
   cityCode: number;
   queryText: string;
+  /** שם הישוב המבוקש — משמש לאימות שהתוצאה לא נמצאת בישוב אחר עם רחוב בשם זהה */
+  cityName?: string;
 }
 
 export interface GeocodeHit {
@@ -447,7 +450,7 @@ export async function geocodeMissingAddressesCached(
 
     try {
       const url =
-        `${LIVE_SOURCE_URLS.nominatimSearchBase}?format=json&limit=1&countrycodes=il&q=` +
+        `${LIVE_SOURCE_URLS.nominatimSearchBase}?format=json&limit=1&addressdetails=1&countrycodes=il&q=` +
         encodeURIComponent(req.queryText);
       const res = await fetchWithTimeout(url, fetchImpl, 10000);
       let lat: number | null = null;
@@ -455,8 +458,14 @@ export async function geocodeMissingAddressesCached(
       let found = false;
 
       if (res.ok) {
-        const items = (await res.json()) as Array<{ lat?: string; lon?: string }>;
-        if (items.length > 0 && items[0].lat && items[0].lon) {
+        const items = (await res.json()) as Array<{
+          lat?: string;
+          lon?: string;
+          address?: Record<string, string>;
+        }>;
+        const sameSettlement =
+          !req.cityName || resultMatchesSettlement(items[0]?.address, req.cityName) !== false;
+        if (items.length > 0 && items[0].lat && items[0].lon && sameSettlement) {
           const parsedLat = Number(items[0].lat);
           const parsedLng = Number(items[0].lon);
           // בדיקת גבולות מדינת ישראל (29.4..33.4, 34.2..35.9)

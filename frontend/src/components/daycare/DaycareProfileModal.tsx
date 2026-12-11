@@ -687,6 +687,15 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
               title="פתיחה ב-Google Maps"
             >
               📍 {daycare.address} ↗
+              {daycare.is_location_approximated && (
+                <span
+                  className="approx-location-badge"
+                  title="הכתובת במאגר הרשמי חלקית או לא אותרה במדויק, ולכן הסיכה במפה ממוקמת במרכז הרחוב או היישוב"
+                  data-testid="approx-location-badge"
+                >
+                  מיקום משוער
+                </span>
+              )}
             </a>
             {daycare.phone_official && (
               <>

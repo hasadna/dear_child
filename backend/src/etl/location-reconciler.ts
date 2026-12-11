@@ -7,6 +7,75 @@ export interface LocationReconcileSummary {
   markedCentroidApproximated: number;
 }
 
+export interface OutOfCityRejectSummary {
+  rejectedCacheEntries: number;
+  resetDaycares: number;
+}
+
+/**
+ * ביטול תוצאות גיאוקודינג שנפלו ביישוב אחר (רחוב בשם זהה בעיר אחרת, או יישוב הומונימי כמו טמרה/ג'ת).
+ * עד היום Nominatim אומת רק מול גבולות המדינה, ולכן למשל "ברכה 1, ברכה" מוקם ברחוב ברכה בתל אביב.
+ * 1) מסמן ב-public.geocode_cache כל תוצאת 'nominatim' שרחוקה יותר מ-maxKm ממרכז היישוב כ-found = FALSE
+ *    (provider = 'nominatim_rejected_far'), כך ששלב הניסיון החוזר ינסה אותה שוב עם אימות שם היישוב.
+ * 2) מחזיר למרכז היישוב (is_location_approximated = TRUE) מוסדות שקיבלו בדיוק את הנקודה השגויה הזו.
+ * קואורדינטות רשמיות מהמאגרים הממשלתיים לא נוגעות — רק תוצאות שאנחנו גיאוקדנו.
+ */
+export async function rejectOutOfCityGeocodes(
+  client: Pick<pg.Client, 'query'>,
+  maxKm = 15
+): Promise<OutOfCityRejectSummary> {
+  const resetRes = await client.query(
+    `
+    WITH far AS (
+      SELECT gc.address_key, gc.lat, gc.lng, c.geom_centroid
+      FROM public.geocode_cache gc
+      JOIN public.cities c ON c.city_code = gc.city_code
+      WHERE gc.found = TRUE
+        AND gc.provider = 'nominatim'
+        AND gc.address_key ~ '^[0-9]+:'
+        AND gc.lat IS NOT NULL AND gc.lng IS NOT NULL
+        AND c.geom_centroid IS NOT NULL
+        AND ST_DistanceSphere(ST_SetSRID(ST_MakePoint(gc.lng, gc.lat), 4326), c.geom_centroid) > $1 * 1000
+    )
+    UPDATE public.daycares d
+    SET geom = far.geom_centroid,
+        is_location_approximated = TRUE,
+        updated_at = CURRENT_DATE
+    FROM far
+    WHERE far.address_key = (d.city_code::TEXT || ':' || trim(d.street_name_he) || ':' || COALESCE(trim(d.house_number_public), ''))
+      AND d.geom IS NOT NULL
+      AND ABS(ST_Y(d.geom) - far.lat) < 0.00001
+      AND ABS(ST_X(d.geom) - far.lng) < 0.00001
+    `,
+    [maxKm]
+  );
+
+  const cacheRes = await client.query(
+    `
+    UPDATE public.geocode_cache gc
+    SET found = FALSE,
+        lat = NULL,
+        lng = NULL,
+        provider = 'nominatim_rejected_far',
+        updated_at = NOW()
+    FROM public.cities c
+    WHERE c.city_code = gc.city_code
+      AND gc.found = TRUE
+      AND gc.provider = 'nominatim'
+      AND gc.address_key ~ '^[0-9]+:'
+      AND gc.lat IS NOT NULL AND gc.lng IS NOT NULL
+      AND c.geom_centroid IS NOT NULL
+      AND ST_DistanceSphere(ST_SetSRID(ST_MakePoint(gc.lng, gc.lat), 4326), c.geom_centroid) > $1 * 1000
+    `,
+    [maxKm]
+  );
+
+  return {
+    rejectedCacheEntries: cacheRes.rowCount || 0,
+    resetDaycares: resetRes.rowCount || 0,
+  };
+}
+
 /**
  * שלב טיוב קואורדינטות פנימי (0 בקשות רשת, רץ בתוך שניות בסוף ה-ETL או ידנית):
  * 1) מעתיק קואורדינטות מדויקות ממוסדות שכבר מופו באותו city_code + street + house_number.
@@ -32,6 +101,7 @@ export async function reconcileCentroidCoordinatesFromKnownStreets(
         AND c.geom_centroid IS NOT NULL
         AND d.street_name_he IS NOT NULL AND length(trim(d.street_name_he)) > 1
         AND d.house_number_public IS NOT NULL AND length(trim(d.house_number_public)) > 0
+        AND d.is_location_approximated = FALSE
         AND NOT (
           ABS(ST_Y(d.geom) - ST_Y(c.geom_centroid)) < 0.0002
           AND ABS(ST_X(d.geom) - ST_X(c.geom_centroid)) < 0.0002
@@ -67,7 +137,8 @@ export async function reconcileCentroidCoordinatesFromKnownStreets(
   // 2. השלמה מתוך public.geocode_cache הקיים (0 בקשות רשת)
   const cacheRes = await client.query(`
     WITH targets AS (
-      SELECT d.daycare_id, gc.lat, gc.lng
+      SELECT d.daycare_id, gc.lat, gc.lng,
+             (COALESCE(gc.provider, '') = 'nominatim_v2_street') AS is_street_level
       FROM public.daycares d
       JOIN public.cities c ON c.city_code = d.city_code
       JOIN public.geocode_cache gc
@@ -83,10 +154,16 @@ export async function reconcileCentroidCoordinatesFromKnownStreets(
             AND ABS(ST_X(d.geom) - ST_X(c.geom_centroid)) < 0.0002
           )
         )
+        -- מדלגים על מוסדות שכבר ממוקמים ברמת רחוב בדיוק בנקודה הזו (מונע עדכונים ריקים בכל ריצה)
+        AND NOT (
+          COALESCE(gc.provider, '') = 'nominatim_v2_street'
+          AND ABS(ST_Y(d.geom) - gc.lat) < 0.000001
+          AND ABS(ST_X(d.geom) - gc.lng) < 0.000001
+        )
     )
     UPDATE public.daycares d
     SET geom = ST_SetSRID(ST_MakePoint(t.lng, t.lat), 4326),
-        is_location_approximated = FALSE,
+        is_location_approximated = t.is_street_level,
         updated_at = CURRENT_DATE
     FROM targets t
     WHERE d.daycare_id = t.daycare_id
