@@ -10763,6 +10763,13 @@ bdi {
   gap: 10px;
 }
 
+.home-section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
 .home-section-heading {
   margin: 0;
   font-size: 15px;

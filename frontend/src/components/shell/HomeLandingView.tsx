@@ -1,6 +1,9 @@
 import React from 'react';
 import { AutocompleteLocationDto } from '../../services/api-client';
-import { loadRecentSearches } from '../../utils/discovery-helpers';
+import {
+  clearRecentSearches,
+  loadRecentSearches,
+} from '../../utils/discovery-helpers';
 import { kindBadgeLabel } from './FiltersBar';
 
 interface QuickCityPreset {
@@ -34,6 +37,7 @@ interface HomeLandingViewProps {
   onSelectQuickLocation: (item: AutocompleteLocationDto) => void;
   onEnterMapDirectly: () => void;
   onOpenReportModal: () => void;
+  onRecentSearchesChange?: () => void;
 }
 
 /**
@@ -52,9 +56,15 @@ export const HomeLandingView: React.FC<HomeLandingViewProps> = ({
   onSelectQuickLocation,
   onEnterMapDirectly,
   onOpenReportModal,
+  onRecentSearchesChange,
 }) => {
   void recentSearchesVersion;
   const recentSearches = loadRecentSearches().slice(0, 6);
+
+  const handleClearRecentFromHome = () => {
+    clearRecentSearches();
+    onRecentSearchesChange?.();
+  };
 
   return (
     <div className="home-landing-view" aria-label="מסך הבית — ילדי היקר">
@@ -146,7 +156,17 @@ export const HomeLandingView: React.FC<HomeLandingViewProps> = ({
       <div className="home-content-container">
         {recentSearches.length > 0 && (
           <section className="home-section-block" aria-label="חיפושים אחרונים">
-            <h2 className="home-section-heading">חיפושים אחרונים</h2>
+            <div className="home-section-header-row">
+              <h2 className="home-section-heading">חיפושים אחרונים</h2>
+              <button
+                type="button"
+                className="usf-recent-clear-btn"
+                aria-label="ניקוי חיפושים אחרונים"
+                onClick={handleClearRecentFromHome}
+              >
+                ניקוי
+              </button>
+            </div>
             <div className="home-chips-row">
               {recentSearches.map((rec, idx) => (
                 <button

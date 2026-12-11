@@ -1180,6 +1180,9 @@ const DearChildWorkspace: React.FC = () => {
                 withdrawMode: false,
               })
             }
+            onRecentSearchesChange={() =>
+              setRecentSearchesVersion((v) => v + 1)
+            }
           />
         ) : (
           <>

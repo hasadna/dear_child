@@ -233,4 +233,41 @@ describe('AppHeader, Slide-Down Menu Drawer & Info Modals', () => {
       expect.objectContaining({ kind: 'city', city_code: 7400 })
     );
   });
+
+  it('clears recent searches directly from HomeLandingView when clicking ניקוי', () => {
+    window.localStorage.setItem(
+      'yh_recent_searches_v1',
+      JSON.stringify([
+        {
+          kind: 'city',
+          label_he: 'תל אביב - יפו',
+          sublabel_he: 'יישוב',
+          city_code: 5000,
+          lat: 32.08,
+          lon: 34.78,
+        },
+      ])
+    );
+    const onRecentChange = vi.fn();
+
+    render(
+      <HomeLandingView
+        totalDaycaresCount={37270}
+        isLoadingDaycares={false}
+        isLocatingUser={false}
+        onOpenSearchModal={vi.fn()}
+        onOpenFiltersModal={vi.fn()}
+        onRequestUserLocation={vi.fn()}
+        onSelectQuickLocation={vi.fn()}
+        onEnterMapDirectly={vi.fn()}
+        onOpenReportModal={vi.fn()}
+        onRecentSearchesChange={onRecentChange}
+      />
+    );
+
+    expect(screen.getByText('חיפושים אחרונים')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ניקוי חיפושים אחרונים' }));
+    expect(onRecentChange).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('yh_recent_searches_v1')).toBeNull();
+  });
 });
