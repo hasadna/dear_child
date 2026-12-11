@@ -145,6 +145,34 @@ export interface IndividualReportSummaryDto {
   report_source_label_he: string;
 }
 
+export interface RegulatedBenchmarkInfoDto {
+  school_year: number;
+  school_year_label: string;
+  kind: 'symbol_regulated' | 'municipal_kindergarten' | 'private_reference';
+  title_he: string;
+  subtitle_he: string;
+  source_url: string;
+  source_label_he: string;
+  symbol_tiers?: {
+    age_group: '0_1' | '1_2' | '2_3';
+    label_he: string;
+    monthly_max_nis: number;
+  }[];
+  municipal_info?: {
+    morning_label_he: string;
+    tzaharon_label_he: string;
+    tzaharon_range_he: string;
+    socio_cluster: number | null;
+  };
+  private_gap?: {
+    matched_age_group: '0_1' | '1_2' | '2_3';
+    matched_age_label_he: string;
+    regulated_monthly_nis: number;
+    monthly_diff_nis: number;
+    annual_diff_nis: number;
+  } | null;
+}
+
 export interface DaycareDetailDto extends DaycareListItemDto {
   price_cohorts: PriceCohortSummaryDto[];
   relative_benchmarks: BenchmarkMetricDto[];
@@ -153,13 +181,14 @@ export interface DaycareDetailDto extends DaycareListItemDto {
     annual_gap_11_months_nis: number | null;
     summary_he: string;
   };
+  regulated_benchmark?: RegulatedBenchmarkInfoDto | null;
   yoy_price_history: YoYHistoryPointDto[];
   individual_reports: IndividualReportSummaryDto[];
   reliance_disclaimer_he: string;
 }
 
 export interface AutocompleteLocationDto {
-  kind: 'city' | 'street' | 'address' | 'daycare';
+  kind: 'city' | 'neighborhood' | 'street' | 'address' | 'daycare';
   matched_by?: 'name' | 'symbol' | 'address';
   label_he: string;
   sublabel_he: string;
@@ -831,7 +860,7 @@ function normalizeBackendDetailResponse(raw: Record<string, unknown>): DaycareDe
 
   // אם שדות המחיר בכותרת ריקים אך קיימת מטריצת מחירים — נעדכן מהקוהורט הראשי
   const primaryCohort = priceCohorts[0];
-  const regulatedMax = Number(rawBenchmarks.regulated_symbol_benchmark_nis ?? 2515);
+  const regulatedMax = Number(rawBenchmarks.regulated_symbol_benchmark_nis ?? 2866);
   const annualGap =
     typeof rawBenchmarks.private_vs_regulated_annual_gap_nis === 'number'
       ? rawBenchmarks.private_vs_regulated_annual_gap_nis
@@ -945,11 +974,14 @@ function normalizeBackendDetailResponse(raw: Record<string, unknown>): DaycareDe
       annual_gap_11_months_nis: annualGap,
       summary_he:
         annualGap !== null && annualGap > 0
-          ? `מחיר מסגרת פרטית זו גבוה מתעריף המקסימום של מעון סמל מפוקח (₪${regulatedMax.toLocaleString()}) בפער מצטבר של ₪${annualGap.toLocaleString()} לשנת לימודים (11 חודשים).`
+          ? `מחיר מסגרת פרטית זו גבוה מתעריף המקסימום של מעון סמל מפוקח (₪${regulatedMax.toLocaleString()}) בפער מצטבר של ₪${annualGap.toLocaleString()} לשנה (12 חודשים).`
           : base.is_subsidized
             ? `מסגרת במסלול מפוקח / מסובסד (תעריף ייחוס מפוקח: ₪${regulatedMax.toLocaleString()} לחודש).`
             : `תעריף מעון סמל מפוקח להשוואה: ₪${regulatedMax.toLocaleString()} לחודש.`,
     },
+    regulated_benchmark:
+      (rawBenchmarks.regulated_benchmark as RegulatedBenchmarkInfoDto | null | undefined) ??
+      null,
     yoy_price_history: yoyHistory,
     individual_reports: individualReports,
     reliance_disclaimer_he:
@@ -1411,7 +1443,10 @@ export async function fetchAutocompleteLocations(
           const cityHe = String(s.city_name_he || '');
           const rawSub = s.sublabel_he ? String(s.sublabel_he) : '';
           const sublabelHe =
-            kind === 'city' || kind === 'street' || kind === 'address'
+            kind === 'city' ||
+            kind === 'neighborhood' ||
+            kind === 'street' ||
+            kind === 'address'
               ? ''
               : rawSub && rawSub !== labelHe
                 ? rawSub
@@ -1488,21 +1523,27 @@ export async function fetchAutocompleteLocations(
 /**
  * פענוח כתובת חופשית (כגון כתובת בית ההורה) לקואורדינטות דרך ה-Backend (0 ₪ — geocode_cache + Nominatim)
  */
-export async function geocodeFreeAddress(
-  query: string,
-  cityCode?: number
-): Promise<{
+export interface GeocodedLocationResult {
   label_he: string;
   lat: number;
   lon: number;
+  bbox?: [[number, number], [number, number]] | null;
+  geojson?: Record<string, unknown> | null;
   provider: string;
-} | null> {
+}
+
+export async function geocodeFreeAddress(
+  query: string,
+  cityCode?: number,
+  kind?: 'city' | 'neighborhood' | 'street' | 'address'
+): Promise<GeocodedLocationResult | null> {
   const q = query.trim();
   if (q.length < 2) return null;
 
   try {
     const params = new URLSearchParams({ q });
     if (cityCode !== undefined) params.set('city_code', String(cityCode));
+    if (kind) params.set('kind', kind);
     const res = await fetch(`/api/v1/geocode/address?${params.toString()}`, {
       headers: { Accept: 'application/json' },
     });
@@ -1514,6 +1555,11 @@ export async function geocodeFreeAddress(
           label_he: String(loc.label_he || q),
           lat: loc.lat,
           lon: loc.lng,
+          bbox: Array.isArray(loc.bbox) ? loc.bbox : null,
+          geojson:
+            loc.geojson && typeof loc.geojson === 'object'
+              ? (loc.geojson as Record<string, unknown>)
+              : null,
           provider: String(loc.provider || 'nominatim'),
         };
       }
@@ -1852,12 +1898,37 @@ export interface AdminMeDto {
   admin_configured: boolean;
 }
 
+export interface BenchmarkVerificationReportDto {
+  checked_at: string;
+  active_school_year: number;
+  active_school_year_label: string;
+  status:
+    | 'ok'
+    | 'drift_detected'
+    | 'upcoming_year_missing'
+    | 'stale_year'
+    | 'fetch_unavailable';
+  needs_attention: boolean;
+  message_he: string;
+  source_url: string;
+  stored_symbol_tiers: {
+    '0_1': number;
+    '1_2': number;
+    '2_3': number;
+  };
+  detected_on_gov_il?: {
+    matched_stored_numbers: boolean;
+    newer_year_detected_he: string | null;
+  };
+}
+
 export interface AdminOverviewDto {
   active_daycares_count: number;
   latest_etl_checked_at: string | null;
   active_parent_reports_count: number;
   open_feedback_count: number;
   open_corrections_count: number;
+  benchmark_status?: BenchmarkVerificationReportDto | null;
 }
 
 export interface AdminCorrectionDto {
@@ -1991,6 +2062,17 @@ export async function fetchAdminOverview(): Promise<AdminOverviewDto | null> {
   if (!res.ok) return null;
   const data = await res.json();
   return (data.stats as AdminOverviewDto) || null;
+}
+
+export async function verifyAdminBenchmarks(): Promise<BenchmarkVerificationReportDto | null> {
+  const res = await fetch('/api/v1/admin/verify-benchmarks', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return (data.report as BenchmarkVerificationReportDto) || null;
 }
 
 export async function fetchAdminFeedback(filter?: {

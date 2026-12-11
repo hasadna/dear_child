@@ -36,9 +36,9 @@ interface DaycareListTableProps {
   onSelectId: (id: string | null) => void;
   onHoverId: (id: string | null) => void;
   onOpenFullProfile: (daycare: DaycareDetailDto) => void;
-  onReportForDaycare: (daycare: DaycareDetailDto) => void;
-  onFlagErrorForDaycare: (daycare: DaycareDetailDto) => void;
-  onExportExcel: () => void;
+  onReportForDaycare?: (daycare: DaycareDetailDto) => void;
+  onFlagErrorForDaycare?: (daycare: DaycareDetailDto) => void;
+  onExportExcel?: () => void;
 }
 
 const KNOWN_AGE_RANGES: Record<string, [number, number]> = {
@@ -157,7 +157,6 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
   onSelectId,
   onHoverId,
   onOpenFullProfile,
-  onExportExcel,
 }) => {
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -308,59 +307,49 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
     }
   }, [selectedId, safePage]);
 
+  const applyColumnSort = (next: DaycareSortMode) => {
+    setInternalSortMode(next);
+    onSortModeChange?.(next);
+    setCurrentPage(1);
+  };
+
+  const renderSortArrow = (ascMode: DaycareSortMode, descMode: DaycareSortMode) => {
+    if (effectiveSortMode === ascMode) {
+      return (
+        <span className="th-sort-arrow active" aria-hidden="true">
+          ↑
+        </span>
+      );
+    }
+    if (effectiveSortMode === descMode) {
+      return (
+        <span className="th-sort-arrow active" aria-hidden="true">
+          ↓
+        </span>
+      );
+    }
+    return (
+      <span className="th-sort-arrow" aria-hidden="true">
+        ↕
+      </span>
+    );
+  };
+
   return (
     <div className="app-item-list-container">
-      <div className="area-summary-bar">
-        <div className="area-summary-left">
-          <span className="summary-total-badge" title="מספר המסגרות המוצגות">
-            {isLoading && items.length === 0
-              ? 'טוען...'
-              : items.length.toLocaleString()}
-          </span>
-          <span>
-            חציון מחיר באזור:{' '}
-            <strong>
-              {cityMedianPriceNis !== null
-                ? `₪${cityMedianPriceNis.toLocaleString()}`
-                : '-'}
-            </strong>
-          </span>
-        </div>
-        <div className="area-summary-right-controls">
-          <label className="table-sort-select-wrap">
-            <span className="table-sort-icon" aria-hidden="true">
-              ⇅
+      {cityMedianPriceNis !== null && (
+        <div className="area-summary-bar">
+          <div className="area-summary-left">
+            <span className="summary-total-badge" title="מספר המסגרות המוצגות">
+              {items.length.toLocaleString()}
             </span>
-            <select
-              className="table-sort-select"
-              aria-label="מיון רשימת המסגרות"
-              value={effectiveSortMode}
-              onChange={(e) => {
-                const next = e.target.value as DaycareSortMode;
-                setInternalSortMode(next);
-                onSortModeChange?.(next);
-                setCurrentPage(1);
-              }}
-            >
-              {referencePoint && (
-                <option value="distance_asc">הכי קרוב למיקום</option>
-              )}
-              <option value="name_asc">שם הגן (א׳–ת׳)</option>
-              <option value="price_asc">מחיר: מהנמוך לגבוה</option>
-              <option value="price_desc">מחיר: מהגבוה לנמוך</option>
-              <option value="reports_desc">הכי הרבה דיווחים</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className="export-btn"
-            onClick={onExportExcel}
-            aria-label="ייצוא תוצאות החיפוש לקובץ אקסל"
-          >
-            📥 ייצוא לאקסל
-          </button>
+            <span>
+              חציון מחיר באזור:{' '}
+              <strong>₪{cityMedianPriceNis.toLocaleString()}</strong>
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         className="app-table-scroll"
@@ -375,23 +364,155 @@ export const DaycareListTable: React.FC<DaycareListTableProps> = ({
         <table className="app-table" aria-label="רשימת מעונות וגני ילדים">
           <thead>
             <tr>
-              <th scope="col">שם וכתובת</th>
-              <th scope="col">גיל</th>
-              <th scope="col">
-                <span className="header-price-line">
-                  מחיר{' '}
-                  <span className="header-year-sub">
-                    ({formatHebrewYearShort(getActiveSchoolYear())})
-                  </span>
-                </span>
-                <span className="mobile-median-inline">
-                  חציון:{' '}
-                  {cityMedianPriceNis !== null
-                    ? `₪${cityMedianPriceNis.toLocaleString()}`
-                    : '-'}
-                </span>
+              <th
+                scope="col"
+                aria-sort={
+                  effectiveSortMode === 'name_asc' ||
+                  effectiveSortMode === 'distance_asc'
+                    ? 'ascending'
+                    : effectiveSortMode === 'name_desc' ||
+                        effectiveSortMode === 'distance_desc'
+                      ? 'descending'
+                      : 'none'
+                }
+              >
+                <div className="th-name-dist-group">
+                  <button
+                    type="button"
+                    className={`th-sort-btn ${
+                      effectiveSortMode === 'name_asc' ||
+                      effectiveSortMode === 'name_desc'
+                        ? 'active'
+                        : ''
+                    }`}
+                    aria-label="מיון לפי שם המסגרת"
+                    onClick={() =>
+                      applyColumnSort(
+                        effectiveSortMode === 'name_asc' ? 'name_desc' : 'name_asc'
+                      )
+                    }
+                  >
+                    <span>שם וכתובת</span>
+                    {renderSortArrow('name_asc', 'name_desc')}
+                  </button>
+                  {referencePoint && (
+                    <button
+                      type="button"
+                      className={`th-sort-btn th-dist-sub-btn ${
+                        effectiveSortMode === 'distance_asc' ||
+                        effectiveSortMode === 'distance_desc'
+                          ? 'active'
+                          : ''
+                      }`}
+                      aria-label="מיון לפי מרחק"
+                      onClick={() =>
+                        applyColumnSort(
+                          effectiveSortMode === 'distance_asc'
+                            ? 'distance_desc'
+                            : 'distance_asc'
+                        )
+                      }
+                    >
+                      <span>מרחק</span>
+                      {renderSortArrow('distance_asc', 'distance_desc')}
+                    </button>
+                  )}
+                </div>
               </th>
-              <th scope="col">רישוי</th>
+              <th
+                scope="col"
+                aria-sort={
+                  effectiveSortMode === 'age_asc'
+                    ? 'ascending'
+                    : effectiveSortMode === 'age_desc'
+                      ? 'descending'
+                      : 'none'
+                }
+              >
+                <button
+                  type="button"
+                  className={`th-sort-btn th-center ${
+                    effectiveSortMode === 'age_asc' ||
+                    effectiveSortMode === 'age_desc'
+                      ? 'active'
+                      : ''
+                  }`}
+                  aria-label="מיון לפי קבוצת גיל"
+                  onClick={() =>
+                    applyColumnSort(
+                      effectiveSortMode === 'age_asc' ? 'age_desc' : 'age_asc'
+                    )
+                  }
+                >
+                  <span>גיל</span>
+                  {renderSortArrow('age_asc', 'age_desc')}
+                </button>
+              </th>
+              <th
+                scope="col"
+                aria-sort={
+                  effectiveSortMode === 'price_asc'
+                    ? 'ascending'
+                    : effectiveSortMode === 'price_desc'
+                      ? 'descending'
+                      : 'none'
+                }
+              >
+                <button
+                  type="button"
+                  className={`th-sort-btn th-center ${
+                    effectiveSortMode === 'price_asc' ||
+                    effectiveSortMode === 'price_desc'
+                      ? 'active'
+                      : ''
+                  }`}
+                  aria-label="מיון לפי מחיר חודשי"
+                  onClick={() =>
+                    applyColumnSort(
+                      effectiveSortMode === 'price_asc' ? 'price_desc' : 'price_asc'
+                    )
+                  }
+                >
+                  <span className="header-price-line">
+                    מחיר{' '}
+                    <span className="header-year-sub">
+                      ({formatHebrewYearShort(getActiveSchoolYear())})
+                    </span>
+                  </span>
+                  {renderSortArrow('price_asc', 'price_desc')}
+                </button>
+              </th>
+              <th
+                scope="col"
+                aria-sort={
+                  effectiveSortMode === 'license_asc'
+                    ? 'ascending'
+                    : effectiveSortMode === 'license_desc'
+                      ? 'descending'
+                      : 'none'
+                }
+              >
+                <button
+                  type="button"
+                  className={`th-sort-btn th-center ${
+                    effectiveSortMode === 'license_asc' ||
+                    effectiveSortMode === 'license_desc'
+                      ? 'active'
+                      : ''
+                  }`}
+                  aria-label="מיון לפי סטטוס רישוי"
+                  onClick={() =>
+                    applyColumnSort(
+                      effectiveSortMode === 'license_asc'
+                        ? 'license_desc'
+                        : 'license_asc'
+                    )
+                  }
+                >
+                  <span>רישוי</span>
+                  {renderSortArrow('license_asc', 'license_desc')}
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>

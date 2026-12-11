@@ -13,12 +13,13 @@ interface AppHeaderProps {
   onOpenFeedbackModal?: () => void;
   onMenuOpen?: () => void;
   onExportExcel?: () => void;
+  hideReportCta?: boolean;
 }
 
 /**
  * סרגל עליון ותפריט ניווט נשלף של "ילדי היקר"
  * - צד ימין: כפתור תפריט, לוגו ושם המיזם.
- * - מרכז: כפתור CTA מרכזי ובולט "+ הוספת מחיר גן".
+ * - מרכז: כפתור CTA מרכזי ובולט "+ דיווח מחיר".
  * - תפריט נשלף משודרג עם רקע Backdrop, סגירה ב-Esc/לחיצה בחוץ וחלוקה לוגית לקבוצות.
  */
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -31,6 +32,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenFeedbackModal,
   onMenuOpen,
   onExportExcel,
+  hideReportCta = false,
 }) => {
   const [menuActive, setMenuActive] = useState(false);
   const [instantCloseMenu, setInstantCloseMenu] = useState(false);
@@ -115,7 +117,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             role="button"
             tabIndex={0}
             aria-label="חזרה למסך הבית ואיפוס סינונים"
-            title="חזרה למסך הבית (מבט ארצי ללא סינון)"
+            title="חזרה למסך הבית הנקי"
             onClick={() => {
               setMenuActive(false);
               if (onResetToHome) {
@@ -146,20 +148,22 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </div>
         </div>
 
-        {/* מרכז הסרגל: כפתור הוספת מחיר גן בולט וממורכז */}
-        <div className="header-center-cta">
-          <button
-            type="button"
-            className="cta-report-btn prominent"
-            onClick={onOpenReportModal}
-          >
-            <span className="cta-plus-badge" aria-hidden="true">
-              +
-            </span>
-            <span>הוספת מחיר גן</span>
-            <span className="cta-time-hint">(60 שנ׳)</span>
-          </button>
-        </div>
+        {/* מרכז הסרגל: כפתור דיווח מחיר בולט וממורכז (מוסתר בדף הבית שבו יש כרטיס דיווח ייעודי) */}
+        {!hideReportCta && (
+          <div className="header-center-cta">
+            <button
+              type="button"
+              className="cta-report-btn prominent"
+              onClick={onOpenReportModal}
+            >
+              <span className="cta-plus-badge" aria-hidden="true">
+                +
+              </span>
+              <span>דיווח מחיר</span>
+              <span className="cta-time-hint">(30 שנ׳)</span>
+            </button>
+          </div>
+        )}
 
         {/* עמודה שמאלית לאיזון מושלם של המרכוז בדסקטופ */}
         <div className="header-left-spacer" aria-hidden="true" />

@@ -6,9 +6,15 @@ import { ActiveFilters } from '../components/shell/FiltersBar';
 
 export type DaycareSortMode =
   | 'name_asc'
+  | 'name_desc'
   | 'distance_asc'
+  | 'distance_desc'
+  | 'age_asc'
+  | 'age_desc'
   | 'price_asc'
   | 'price_desc'
+  | 'license_asc'
+  | 'license_desc'
   | 'reports_desc';
 
 export interface GeoReferencePoint {
@@ -90,6 +96,24 @@ function compareByNameDemotingCodes(
   return HEBREW_COLLATOR.compare(a.name, b.name);
 }
 
+function minAgeNumeric(d: DaycareDetailDto): number {
+  let min = 99;
+  for (const ag of d.target_age_groups || []) {
+    if (ag.startsWith('0')) min = Math.min(min, 0);
+    else if (ag.startsWith('1')) min = Math.min(min, 1);
+    else if (ag.startsWith('2')) min = Math.min(min, 2);
+    else if (ag.startsWith('3')) min = Math.min(min, 3);
+  }
+  return min;
+}
+
+function licenseRank(d: DaycareDetailDto): number {
+  if (d.has_active_stop_order) return 4;
+  if (d.license_icon_code === 'valid') return 1;
+  if (d.license_icon_code === 'in_progress') return 2;
+  return 3;
+}
+
 export function sortDaycares(
   items: DaycareDetailDto[],
   sortMode: DaycareSortMode,
@@ -98,7 +122,11 @@ export function sortDaycares(
 ): DaycareDetailDto[] {
   if (items.length <= 1) return items;
 
-  if (sortMode === 'distance_asc' && referencePoint) {
+  if (
+    (sortMode === 'distance_asc' || sortMode === 'distance_desc') &&
+    referencePoint
+  ) {
+    const dir = sortMode === 'distance_asc' ? 1 : -1;
     const withDist = items.map((item) => ({
       item,
       dist: computeDistanceMeters(
@@ -109,7 +137,8 @@ export function sortDaycares(
       ),
     }));
     withDist.sort(
-      (a, b) => a.dist - b.dist || compareByNameDemotingCodes(a.item, b.item)
+      (a, b) =>
+        (a.dist - b.dist) * dir || compareByNameDemotingCodes(a.item, b.item)
     );
     return withDist.map((x) => x.item);
   }
@@ -127,6 +156,24 @@ export function sortDaycares(
     });
   }
 
+  if (sortMode === 'age_asc' || sortMode === 'age_desc') {
+    const dir = sortMode === 'age_asc' ? 1 : -1;
+    return [...items].sort((a, b) => {
+      const diff = (minAgeNumeric(a) - minAgeNumeric(b)) * dir;
+      if (diff !== 0) return diff;
+      return compareByNameDemotingCodes(a, b);
+    });
+  }
+
+  if (sortMode === 'license_asc' || sortMode === 'license_desc') {
+    const dir = sortMode === 'license_asc' ? 1 : -1;
+    return [...items].sort((a, b) => {
+      const diff = (licenseRank(a) - licenseRank(b)) * dir;
+      if (diff !== 0) return diff;
+      return compareByNameDemotingCodes(a, b);
+    });
+  }
+
   if (sortMode === 'reports_desc') {
     return [...items].sort((a, b) => {
       const diff = (b.active_reports_count || 0) - (a.active_reports_count || 0);
@@ -135,6 +182,15 @@ export function sortDaycares(
       const bHas = b.headline_price_nis !== null ? 1 : 0;
       if (aHas !== bHas) return bHas - aHas;
       return compareByNameDemotingCodes(a, b);
+    });
+  }
+
+  if (sortMode === 'name_desc') {
+    return [...items].sort((a, b) => {
+      const aCode = isCodeOnlyDisplayName(a.name) ? 1 : 0;
+      const bCode = isCodeOnlyDisplayName(b.name) ? 1 : 0;
+      if (aCode !== bCode) return aCode - bCode;
+      return HEBREW_COLLATOR.compare(b.name, a.name);
     });
   }
 
@@ -373,9 +429,15 @@ export function parseWorkspaceUrlParams(search: string): {
   const rawSort = params.get('sort');
   const validSorts: DaycareSortMode[] = [
     'name_asc',
+    'name_desc',
     'distance_asc',
+    'distance_desc',
+    'age_asc',
+    'age_desc',
     'price_asc',
     'price_desc',
+    'license_asc',
+    'license_desc',
     'reports_desc',
   ];
   const sortMode =
