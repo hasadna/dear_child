@@ -17,9 +17,9 @@ import {
 } from './spot-grouping';
 
 export type BaseMapStyleId =
+  | 'osm_hot'
   | 'osm_standard'
   | 'esri_street'
-  | 'esri_gray'
   | 'esri_satellite'
   | 'open_topo';
 
@@ -34,6 +34,17 @@ interface BaseMapStyleMeta {
 
 const BASE_MAP_STYLES: BaseMapStyleMeta[] = [
   {
+    id: 'osm_hot',
+    labelHe: 'מפה שקטה',
+    thumbClass: 'thumb-hot',
+    attributionText: '© OpenStreetMap contributors, Tiles: HOT / OSM France',
+    attributionUrl: 'https://www.openstreetmap.org/copyright',
+    createLayer: () =>
+      L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+      }),
+  },
+  {
     id: 'osm_standard',
     labelHe: 'מפת רחובות',
     thumbClass: 'thumb-streets',
@@ -43,6 +54,20 @@ const BASE_MAP_STYLES: BaseMapStyleMeta[] = [
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
       }),
+  },
+  {
+    id: 'esri_street',
+    labelHe: 'מפה נקייה',
+    thumbClass: 'thumb-clean',
+    attributionText: '© Esri, TomTom, FAO, NOAA, USGS',
+    attributionUrl: 'https://www.esri.com/',
+    createLayer: () =>
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+        }
+      ),
   },
   {
     id: 'esri_satellite',
@@ -68,43 +93,6 @@ const BASE_MAP_STYLES: BaseMapStyleMeta[] = [
       ]),
   },
   {
-    id: 'esri_street',
-    labelHe: 'מפה נקייה',
-    thumbClass: 'thumb-clean',
-    attributionText: '© Esri, TomTom, FAO, NOAA, USGS',
-    attributionUrl: 'https://www.esri.com/',
-    createLayer: () =>
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-        {
-          maxZoom: 19,
-        }
-      ),
-  },
-  {
-    id: 'esri_gray',
-    labelHe: 'מפה בהירה',
-    thumbClass: 'thumb-light',
-    attributionText: '© Esri, DeLorme, NAVTEQ',
-    attributionUrl: 'https://www.esri.com/',
-    createLayer: () =>
-      L.layerGroup([
-        L.tileLayer(
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-          {
-            maxZoom: 16,
-          }
-        ),
-        L.tileLayer(
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-          {
-            maxZoom: 16,
-            pane: 'overlayPane',
-          }
-        ),
-      ]),
-  },
-  {
     id: 'open_topo',
     labelHe: 'פני שטח',
     thumbClass: 'thumb-topo',
@@ -112,7 +100,8 @@ const BASE_MAP_STYLES: BaseMapStyleMeta[] = [
     attributionUrl: 'https://opentopomap.org',
     createLayer: () =>
       L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        maxZoom: 17,
+        maxNativeZoom: 17,
+        maxZoom: 19,
       }),
   },
 ];
@@ -121,6 +110,41 @@ export interface AddressPin {
   label: string;
   lat: number;
   lon: number;
+  showRedPin?: boolean;
+}
+
+const RADIUS_LANDMARKS = [
+  { label: '0 ק״מ', meters: 0 },
+  { label: '0.5 ק״מ', meters: 500 },
+  { label: '1 ק״מ', meters: 1000 },
+  { label: '1.5 ק״מ', meters: 1500 },
+  { label: '2 ק״מ', meters: 2000 },
+  { label: '5 ק״מ', meters: 5000 },
+] as const;
+
+export function metersToRadiusSliderPos(meters: number): number {
+  const pts = RADIUS_LANDMARKS.map((l) => l.meters);
+  if (meters <= 0) return 0;
+  if (meters >= pts[pts.length - 1]) return 1000;
+  const segSpan = 1000 / (pts.length - 1); // 200
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    if (meters >= pts[i] && meters <= pts[i + 1]) {
+      const ratio = (meters - pts[i]) / (pts[i + 1] - pts[i]);
+      return Math.round(i * segSpan + ratio * segSpan);
+    }
+  }
+  return 400;
+}
+
+export function radiusSliderPosToMeters(pos: number): number {
+  const pts = RADIUS_LANDMARKS.map((l) => l.meters);
+  const clamped = Math.min(1000, Math.max(0, pos));
+  if (clamped <= 0) return 0;
+  const segSpan = 1000 / (pts.length - 1); // 200
+  const idx = Math.min(pts.length - 2, Math.floor(clamped / segSpan));
+  const ratio = (clamped - idx * segSpan) / segSpan;
+  const rawMeters = pts[idx] + ratio * (pts[idx + 1] - pts[idx]);
+  return Math.max(0, Math.round(rawMeters / 25) * 25);
 }
 
 export interface MapViewportBounds {
@@ -152,10 +176,15 @@ interface DaycareMapProps {
   onToggleSaveId?: (id: string) => void;
   isMobileFullMap?: boolean;
   colorMode: MapColorMode;
+  onColorModeChange?: (mode: MapColorMode) => void;
   cityMedianPriceNis: number;
   flyToTarget: MapFlyToTarget | null;
   addressPin?: AddressPin | null;
+  areaBoundaryGeoJson?: Record<string, unknown> | null;
   addressRadiusMeters?: number;
+  isRadiusActive?: boolean;
+  onToggleRadiusActive?: (active: boolean) => void;
+  onAddressRadiusChange?: (meters: number) => void;
   onViewportBoundsChange?: (bounds: MapViewportBounds) => void;
   onClearAddressPin?: () => void;
   onRequestUserLocation?: () => void;
@@ -164,7 +193,7 @@ interface DaycareMapProps {
   onPrefetchDaycare?: (id: string) => void;
   onSelectDaycare: (daycare: DaycareDetailDto | null) => void;
   onOpenFullProfile: (daycare: DaycareDetailDto) => void;
-  onReportPriceForDaycare: (daycare: DaycareDetailDto) => void;
+  onReportPriceForDaycare?: (daycare: DaycareDetailDto) => void;
 }
 
 interface ClusterProps {
@@ -206,10 +235,15 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   onToggleSaveId,
   isMobileFullMap = false,
   colorMode,
+  onColorModeChange,
   cityMedianPriceNis,
   flyToTarget,
   addressPin,
+  areaBoundaryGeoJson = null,
   addressRadiusMeters = 1000,
+  isRadiusActive = true,
+  onToggleRadiusActive,
+  onAddressRadiusChange,
   onViewportBoundsChange,
   onClearAddressPin,
   onRequestUserLocation,
@@ -218,7 +252,6 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   onPrefetchDaycare,
   onSelectDaycare,
   onOpenFullProfile,
-  onReportPriceForDaycare,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -253,17 +286,40 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
   const [viewportVersion, setViewportVersion] = useState<number>(0);
   const [baseStyleId, setBaseStyleId] =
-    useState<BaseMapStyleId>('osm_standard');
+    useState<BaseMapStyleId>('osm_hot');
   const [layersOpen, setLayersOpen] = useState<boolean>(false);
   const [attributionOpen, setAttributionOpen] = useState<boolean>(false);
   const [legendOpen, setLegendOpen] = useState<boolean>(false);
+  const [radiusSheetOpen, setRadiusSheetOpen] = useState<boolean>(false);
+  const [radiusUnit, setRadiusUnit] = useState<'km' | 'm'>('km');
+  const [radiusTextDraft, setRadiusTextDraft] = useState<string>('1');
+  const isEditingRadiusTextRef = useRef<boolean>(false);
   const [colocatedGroup, setColocatedGroup] = useState<DaycareDetailDto[] | null>(
     null
   );
 
+  const formatRadiusForUnit = (meters: number, unit: 'km' | 'm', active: boolean): string => {
+    if (!active || meters <= 0) return '0';
+    return unit === 'km'
+      ? String(Number((meters / 1000).toFixed(2)))
+      : String(Math.round(meters));
+  };
+
+  useEffect(() => {
+    if (isEditingRadiusTextRef.current) return;
+    setRadiusTextDraft(
+      formatRadiusForUnit(addressRadiusMeters, radiusUnit, isRadiusActive)
+    );
+  }, [addressRadiusMeters, radiusUnit, isRadiusActive]);
+
+  useEffect(() => {
+    if (!addressPin) setRadiusSheetOpen(false);
+  }, [addressPin]);
+
   useModalDismiss(layersOpen, () => setLayersOpen(false));
   useModalDismiss(attributionOpen, () => setAttributionOpen(false));
   useModalDismiss(legendOpen, () => setLegendOpen(false));
+  useModalDismiss(radiusSheetOpen, () => setRadiusSheetOpen(false));
   useModalDismiss(colocatedGroup !== null, () => setColocatedGroup(null));
 
   // סגירת חלונות סוג מפה, קרדיט או מקרא בלחיצה מחוץ להם
@@ -323,7 +379,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       }
     }
 
-    L.control.zoom({ position: 'topleft' }).addTo(map);
+    // כפתורי זום (+/-) הוסרו גם בלפטופ וגם במובייל להורדת עומס (זום בגלגלת/פד או במחוות אצבעות)
 
     const markersLayer = L.layerGroup().addTo(map);
     const addressLayer = L.layerGroup().addTo(map);
@@ -515,11 +571,43 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     }
   }, [flyToTarget]);
 
-  // הצגת סמן כתובת בית / כתובת חופשית + עיגול רדיוס אינטראקטיבי (ברירת מחדל 1 ק"מ) על המפה
+  // הצגת פוליגון גבול עיר/שכונה או תוואי רחוב (GeoJSON) + סיכה אדומה ועיגול רדיוס בבחירת כתובת
   useEffect(() => {
     const addressLayer = addressLayerRef.current;
     if (!addressLayer) return;
     addressLayer.clearLayers();
+
+    if (
+      areaBoundaryGeoJson &&
+      typeof (L as unknown as { geoJSON?: unknown }).geoJSON === 'function'
+    ) {
+      const geoType = String(areaBoundaryGeoJson.type || '');
+      const isLine =
+        geoType === 'LineString' || geoType === 'MultiLineString';
+      try {
+        L.geoJSON(
+          areaBoundaryGeoJson as unknown as GeoJSON.GeoJsonObject,
+          {
+            style: isLine
+              ? {
+                  color: '#e11d48',
+                  weight: 5,
+                  opacity: 0.78,
+                }
+              : {
+                  color: '#0b5d7a',
+                  weight: 2.4,
+                  opacity: 0.85,
+                  fillColor: '#0ea5e9',
+                  fillOpacity: 0.08,
+                },
+          }
+        ).addTo(addressLayer);
+      } catch {
+        // ignore malformed external GeoJSON
+      }
+    }
+
     if (!addressPin) return;
 
     const safeAddr = addressPin.label
@@ -528,28 +616,31 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-    if (typeof L.circle === 'function') {
+    if (isRadiusActive && addressRadiusMeters > 0 && typeof L.circle === 'function') {
       L.circle([addressPin.lat, addressPin.lon], {
         radius: addressRadiusMeters,
-        color: '#053856',
-        weight: 2,
+        color: '#e11d48',
+        weight: 1.8,
         dashArray: '6 4',
-        fillColor: '#97D6BE',
-        fillOpacity: 0.16,
+        fillColor: '#fb7185',
+        fillOpacity: 0.1,
       }).addTo(addressLayer);
     }
 
-    const homeIcon = L.divIcon({
-      className: 'custom-address-pin-wrapper',
-      html: `<div class="map-home-address-pin" title="${safeAddr}">🏠 ${safeAddr}</div>`,
-      iconSize: [0, 0],
-      iconAnchor: [0, 0],
-    });
-    L.marker([addressPin.lat, addressPin.lon], {
-      icon: homeIcon,
-      zIndexOffset: 2500,
-    }).addTo(addressLayer);
-  }, [addressPin, addressRadiusMeters]);
+    if (addressPin.showRedPin !== false) {
+      const redPinSvg = `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M14 1C6.82 1 1 6.82 1 14C1 23.4 14 35 14 35C14 35 27 23.4 27 14C27 6.82 21.18 1 14 1Z" fill="#E11D48" stroke="#FFFFFF" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="#FFFFFF"/></svg>`;
+      const homeIcon = L.divIcon({
+        className: 'custom-address-pin-wrapper',
+        html: `<div class="map-red-address-pin" role="img" aria-label="מיקום נבחר: ${safeAddr}" title="${safeAddr}">${redPinSvg}</div>`,
+        iconSize: [28, 36],
+        iconAnchor: [14, 35],
+      });
+      L.marker([addressPin.lat, addressPin.lon], {
+        icon: homeIcon,
+        zIndexOffset: 2500,
+      }).addTo(addressLayer);
+    }
+  }, [addressPin, addressRadiusMeters, isRadiusActive, areaBoundaryGeoJson]);
 
   // בניית אינדקס ה-Supercluster (ב-Web Worker עבור מאגרים גדולים של אלפי נקודות כדי לא לחסום את ה-Main Thread בטלפון, וסינכרונית למערכים קטנים/טסטים)
   const itemById = useMemo(
@@ -815,20 +906,15 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         const selectedClusterClass = isSelectedCluster
           ? 'cluster-contains-selected'
           : '';
-        const selectedBadge = isSelectedCluster ? '📍 ' : '';
-        const hasMedian = medianPrice !== null;
-        const clusterHtml = hasMedian
-          ? `
-            <div class="supercluster-bubble ${clusterToneClass} ${selectedClusterClass}" role="button" tabindex="0" aria-label="אשכול של ${pointCount} גנים, חציון מחיר ₪${medianPrice.toLocaleString()}">
-              <span class="cluster-price">${selectedBadge}₪${medianPrice.toLocaleString()}</span>
-              <span class="cluster-count">${pointCount.toLocaleString()} גנים</span>
-            </div>
-          `
-          : `
-            <div class="supercluster-bubble ${clusterToneClass} cluster-count-only-bubble ${selectedClusterClass}" role="button" tabindex="0" aria-label="אשכול של ${pointCount} גנים">
-              <span class="cluster-count cluster-count-only">${selectedBadge}${pointCount.toLocaleString()} גנים</span>
-            </div>
-          `;
+        const clusterAria =
+          medianPrice !== null
+            ? `אשכול של ${pointCount} מסגרות, חציון מחיר ₪${medianPrice.toLocaleString()}`
+            : `אשכול של ${pointCount} מסגרות`;
+        const clusterHtml = `
+          <div class="supercluster-bubble ${clusterToneClass} cluster-count-only-bubble ${selectedClusterClass}" role="button" tabindex="0" aria-label="${clusterAria}">
+            <span class="cluster-count cluster-count-only">${pointCount.toLocaleString()}</span>
+          </div>
+        `;
 
         upsertMarker(
           `cluster:${zoom}:${clusterId}`,
@@ -898,40 +984,18 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
           hoveredId && daycares.some((d) => d.id === hoveredId)
         );
         const containsSaved = daycares.some((d) => savedSet.has(d.id));
-        const groupPrices = daycares
-          .map((d) => d.headline_price_nis)
-          .filter((p): p is number => p !== null);
-        const groupMedian = computeMedianNumbers(groupPrices);
 
-        let labelHtml: string;
-        if (selectedInside) {
-          const shortSel =
-            selectedInside.name.length > 14
-              ? `${selectedInside.name.slice(0, 13).trimEnd()}…`
-              : selectedInside.name;
-          const safeSel = shortSel
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-          labelHtml = `📍 ${safeSel} <strong>(+${daycares.length - 1})</strong>`;
-        } else {
-          const savedPrefix = containsSaved ? `${HEART_ICON_INLINE_SVG_HTML} ` : '';
-          labelHtml =
-            groupMedian !== null
-              ? `${savedPrefix}📚 ${daycares.length} מסגרות · <strong>₪${groupMedian.toLocaleString()}</strong>`
-              : `${savedPrefix}📚 ${daycares.length} מסגרות`;
-        }
-
-        const stackStateClass = containsSelected
-          ? 'pill-active-selected'
-          : containsHovered
-            ? 'pill-hovered'
-            : '';
+        const stackStateClass = [
+          containsSelected ? 'pill-active-selected' : '',
+          containsHovered ? 'pill-hovered' : '',
+          containsSaved ? 'stack-has-saved' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
 
         const stackHtml = `
           <div class="price-pill-marker co-located-stack-pin ${stackStateClass}" role="button" tabindex="0" aria-label="${daycares.length} מסגרות במיקום זה — לחצו לבחירה" title="${daycares.length} מסגרות במיקום זה">
-            <span class="pill-text">${labelHtml}</span>
+            <span class="pill-text">${daycares.length}</span>
           </div>
         `;
 
@@ -1001,9 +1065,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
       const handlePinClick = () => {
         onPrefetchDaycare?.(daycare.id);
-        onSelectDaycare(daycare);
-        if (!isMobileFullMap) {
+        if (selectedId === daycare.id) {
           onOpenFullProfile(daycare);
+        } else {
+          onSelectDaycare(daycare);
         }
       };
 
@@ -1021,31 +1086,25 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             ? 'pill-visited'
             : '';
 
-      const shortName =
-        daycare.name.length > 18
-          ? `${daycare.name.slice(0, 17).trimEnd()}…`
-          : daycare.name;
-      const safeShortName = shortName
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-      const selectedPinPrefix = isSelected
-        ? '📍 '
-        : isSaved
-          ? `${HEART_ICON_INLINE_SVG_HTML} `
-          : isVisited
-            ? '<span class="pill-visited-mark">✓</span> '
-            : '';
-      const pinLabelHtml = hasReportedPrice
-        ? `${selectedPinPrefix}${safeShortName} · <strong>${daycare.price_pill_short_he}</strong>`
-        : `${selectedPinPrefix}${safeShortName}`;
+      const showPriceBubble =
+        hasReportedPrice && (zoom >= 15 || isSelected || isHovered);
+      const savedMark = isSaved
+        ? `<span class="pin-saved-heart">${HEART_ICON_INLINE_SVG_HTML}</span>`
+        : '';
 
-      const pillHtml = `
-        <div class="price-pill-marker ${pillToneClass} ${borderClass} ${activeStateClass}" title="${safeName} — ${daycare.price_formatted_he}">
-          <span class="pill-text">${pinLabelHtml}</span>
-        </div>
-      `;
+      const pillHtml = showPriceBubble
+        ? `
+          <div class="map-dot-pin-container has-callout ${pillToneClass} ${borderClass} ${activeStateClass}" role="button" tabindex="0" aria-label="${safeName} — ${daycare.price_formatted_he}" title="${safeName} — ${daycare.price_formatted_he}">
+            <div class="map-pin-price-callout">${savedMark}<span>${daycare.price_pill_short_he}</span></div>
+            <span class="map-pin-dot" />
+          </div>
+        `
+        : `
+          <div class="map-dot-pin-container dot-only ${pillToneClass} ${activeStateClass}" role="button" tabindex="0" aria-label="${safeName} — ${daycare.price_formatted_he}" title="${safeName} — ${daycare.price_formatted_he}">
+            ${savedMark}
+            <span class="map-pin-dot" />
+          </div>
+        `;
 
       upsertMarker(
         `pill:${daycare.id}`,
@@ -1084,100 +1143,109 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     onPrefetchDaycare,
     onSelectDaycare,
     onOpenFullProfile,
-    onReportPriceForDaycare,
   ]);
-
-  const jumpToBounds = (
-    bounds: [[number, number], [number, number]],
-    padding: [number, number] = [20, 20]
-  ) => {
-    onSelectDaycare(null);
-    if (typeof mapInstanceRef.current?.stop === 'function') {
-      mapInstanceRef.current.stop();
-    }
-    mapInstanceRef.current?.flyToBounds(bounds, {
-      padding,
-      duration: 0.5,
-    });
-  };
 
   const activeBaseMeta =
     BASE_MAP_STYLES.find((s) => s.id === baseStyleId) || BASE_MAP_STYLES[0];
 
-  const peekDaycare =
-    isMobileFullMap && selectedId ? itemById.get(selectedId) || null : null;
+  const isItemColocated = (candidate: DaycareDetailDto): boolean => {
+    for (let i = 0; i < items.length; i += 1) {
+      const other = items[i];
+      if (other.id === candidate.id) continue;
+      if (
+        Math.abs(other.lat - candidate.lat) < 0.00035 &&
+        Math.abs(other.lon - candidate.lon) < 0.00035 &&
+        computeDistanceMeters(candidate.lat, candidate.lon, other.lat, other.lon) <= 25
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // מוסדות שמאוגדים תחת סיכת אשכול חופף (2+ מסגרות בטווח 25 מ׳) לא מציגים Peek Card
+  const peekDaycare = useMemo(() => {
+    if (!selectedId || colocatedGroup) return null;
+    const candidate = itemById.get(selectedId) || null;
+    if (!candidate) return null;
+    return isItemColocated(candidate) ? null : candidate;
+  }, [selectedId, colocatedGroup, itemById, items]);
+
+  // רשימת הדפדוף של ה-Peek Card: רק מסגרות בודדות (לא חופפות) הנמצאות בתצוגת המפה הנוכחית (או קרובות לגן הנבחר), כדי ש"הקודם/הבא" תמיד יישאר באזור ותמיד יציג Peek Card
+  const peekNavItems = useMemo(() => {
+    if (!peekDaycare) return [];
+    const map = mapInstanceRef.current;
+    let pool = items;
+    if (map && typeof map.getBounds === 'function') {
+      const b = map.getBounds();
+      const south = b.getSouth();
+      const north = b.getNorth();
+      const west = b.getWest();
+      const east = b.getEast();
+      if (north > south && east > west) {
+        const inView = items.filter(
+          (d) =>
+            d.lat >= south &&
+            d.lat <= north &&
+            d.lon >= west &&
+            d.lon <= east
+        );
+        if (inView.length > 0) {
+          pool = inView;
+        }
+      }
+    }
+    // מסננים החוצה מוסדות חופפות (אשכולות מסגרות) וממיינים קרוב-לרחוק מהגן הנוכחי (או לפי שם קבוע בתוך התצוגה)
+    const standalone = pool.filter(
+      (d) => d.id === peekDaycare.id || !isItemColocated(d)
+    );
+    if (!standalone.some((d) => d.id === peekDaycare.id)) {
+      standalone.unshift(peekDaycare);
+    }
+    return standalone.sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  }, [peekDaycare, items, viewportVersion]);
+
   const peekIndex = peekDaycare
-    ? items.findIndex((d) => d.id === peekDaycare.id)
+    ? peekNavItems.findIndex((d) => d.id === peekDaycare.id)
     : -1;
 
   const stepPeekDaycare = (delta: number) => {
-    if (items.length === 0 || peekIndex < 0) return;
-    const nextIdx = (peekIndex + delta + items.length) % items.length;
-    const target = items[nextIdx];
+    if (peekNavItems.length <= 1 || peekIndex < 0) return;
+    const nextIdx =
+      (peekIndex + delta + peekNavItems.length) % peekNavItems.length;
+    const target = peekNavItems[nextIdx];
     if (target) {
       onPrefetchDaycare?.(target.id);
       onSelectDaycare(target);
-      mapInstanceRef.current?.flyTo([target.lat, target.lon], Math.max(mapInstanceRef.current.getZoom(), 15), {
-        duration: 0.3,
-      });
+      mapInstanceRef.current?.flyTo(
+        [target.lat, target.lon],
+        Math.max(mapInstanceRef.current.getZoom(), 15),
+        {
+          duration: 0.3,
+        }
+      );
     }
+  };
+
+  const formattedRadiusShort =
+    addressRadiusMeters >= 1000
+      ? `${Number((addressRadiusMeters / 1000).toFixed(1))} ק״מ`
+      : `${Math.round(addressRadiusMeters)} מ׳`;
+
+  const applyRadiusMeters = (meters: number) => {
+    if (meters <= 0) {
+      onToggleRadiusActive?.(false);
+      return;
+    }
+    const clamped = Math.min(10000, Math.max(50, Math.round(meters)));
+    if (!isRadiusActive) {
+      onToggleRadiusActive?.(true);
+    }
+    onAddressRadiusChange?.(clamped);
   };
 
   return (
     <section className="map-pane-wrapper" aria-label="מפת מסגרות ומחירים">
-      {/* סרגל קפיצה מהירה לאזורי פיילוט */}
-      <div
-        className="map-quick-jump-bar"
-        role="toolbar"
-        aria-label="ניווט מהיר במפה"
-      >
-        <button
-          type="button"
-          className="map-jump-chip"
-          onClick={() =>
-            jumpToBounds(
-              [
-                [29.49, 34.26],
-                [33.34, 35.89],
-              ],
-              [18, 18]
-            )
-          }
-        >
-          🇮🇱 מבט ארצי
-        </button>
-        <button
-          type="button"
-          className="map-jump-chip"
-          onClick={() =>
-            jumpToBounds(
-              [
-                [32.029, 34.741],
-                [32.146, 34.852],
-              ],
-              [24, 24]
-            )
-          }
-        >
-          📍 תל אביב-יפו
-        </button>
-        {addressPin && (
-          <div className="map-address-focus-chip" role="status">
-            <span className="map-address-label">🏠 {addressPin.label}</span>
-            {onClearAddressPin && (
-              <button
-                type="button"
-                className="map-address-clear-btn"
-                aria-label="הסרת סמן כתובת"
-                onClick={onClearAddressPin}
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
       {/* קונטיינר מפת Leaflet */}
       <div
         ref={mapContainerRef}
@@ -1192,25 +1260,66 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         }}
       />
 
-      {/* כפתור GPS צף מתחת לכפתורי הזום (+/-) עם חיווי טעינה ברור (ללא שמירה בשרת) */}
-      {onRequestUserLocation && (
-        <button
-          type="button"
-          className={`map-locate-fab ${isLocatingUser ? 'locating' : ''}`}
-          aria-label={
-            isLocatingUser ? 'מאתר מיקום נוכחי...' : 'התמקדות במיקום הנוכחי'
-          }
-          title={isLocatingUser ? 'מאתר מיקום...' : 'המיקום שלי'}
-          disabled={isLocatingUser}
-          onClick={onRequestUserLocation}
-        >
-          {isLocatingUser ? (
-            <span className="locate-spinner" aria-hidden="true" />
-          ) : (
-            '🎯'
-          )}
-        </button>
-      )}
+      {/* פינה ימנית-עליונה: כפתור רדיוס (הכי ימני כשיש מיקום פעיל) ומשמאלו כפתור המיקום שלי */}
+      <div className="map-top-right-controls">
+        {addressPin && onAddressRadiusChange && (
+          <button
+            type="button"
+            className={`map-radius-fab ${radiusSheetOpen ? 'active' : ''} ${
+              !isRadiusActive ? 'radius-off' : ''
+            }`}
+            aria-expanded={radiusSheetOpen}
+            aria-label={`קביעת רדיוס סביב המיקום הנבחר — פעיל כעת: ${
+              isRadiusActive ? formattedRadiusShort : 'כבוי'
+            }`}
+            onClick={() => {
+              if (!isRadiusActive) {
+                onToggleRadiusActive?.(true);
+              }
+              setRadiusSheetOpen((prev) => !prev);
+            }}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" strokeDasharray="4 2" />
+              <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+              <line x1="12" y1="12" x2="18" y2="6" />
+            </svg>
+            <span className="map-radius-fab-label">רדיוס</span>
+            <span className="map-radius-fab-val">
+              {isRadiusActive ? formattedRadiusShort : 'כבוי'}
+            </span>
+          </button>
+        )}
+
+        {onRequestUserLocation && (
+          <button
+            type="button"
+            className={`map-locate-fab ${isLocatingUser ? 'locating' : ''}`}
+            aria-label={
+              isLocatingUser ? 'מאתר מיקום נוכחי...' : 'התמקדות במיקום הנוכחי'
+            }
+            title={isLocatingUser ? 'מאתר מיקום...' : 'המיקום שלי'}
+            disabled={isLocatingUser}
+            onClick={onRequestUserLocation}
+          >
+            {isLocatingUser ? (
+              <span className="locate-spinner" aria-hidden="true" />
+            ) : (
+              '🎯'
+            )}
+          </button>
+        )}
+      </div>
 
       {locationNoticeHe && (
         <div className="map-location-toast" role="status" aria-live="polite">
@@ -1299,23 +1408,16 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
         )}
       </div>
 
-      {/* כפתור מקרא קומפקטי בפינה הימנית-תחתונה (סגור כברירת מחדל בכל התצוגות) */}
+      {/* כפתור מקרא + צביעת סיכות מאוחד בפינה הימנית-תחתונה (ללא המילה "מקרא") */}
       <div className="map-legend-control" ref={legendRef}>
         {legendOpen && (
           <aside
             className="map-legend-card"
             role="dialog"
-            aria-label="מקרא סיכות המפה"
+            aria-label="מקרא וצביעת סיכות המפה"
           >
             <div className="legend-header">
-              <div className="legend-title">
-                מקרא מפה —{' '}
-                {colorMode === 'relative_price'
-                  ? 'רמת מחיר יחסית וסבסוד'
-                  : colorMode === 'supervision_status'
-                    ? 'סטטוס רישוי ופיקוח רשמי'
-                    : 'מספר דיווחי הורים'}
-              </div>
+              <div className="legend-title">צביעה ומקרא סיכות</div>
               <button
                 type="button"
                 className="legend-close-btn"
@@ -1325,6 +1427,43 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
                 ✕
               </button>
             </div>
+
+            {onColorModeChange && (
+              <div
+                className="legend-color-mode-tabs"
+                role="radiogroup"
+                aria-label="בחירת צביעת סיכות במפה"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={colorMode === 'relative_price'}
+                  className={`legend-mode-tab ${colorMode === 'relative_price' ? 'active' : ''}`}
+                  onClick={() => onColorModeChange('relative_price')}
+                >
+                  מחיר יחסי
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={colorMode === 'supervision_status'}
+                  className={`legend-mode-tab ${colorMode === 'supervision_status' ? 'active' : ''}`}
+                  onClick={() => onColorModeChange('supervision_status')}
+                >
+                  רישוי ופיקוח
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={colorMode === 'reports_count'}
+                  className={`legend-mode-tab ${colorMode === 'reports_count' ? 'active' : ''}`}
+                  onClick={() => onColorModeChange('reports_count')}
+                >
+                  כמות דיווחים
+                </button>
+              </div>
+            )}
+
             <div className="legend-items">
               {colorMode === 'relative_price' && (
                 <>
@@ -1335,7 +1474,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
                     יקר מהחציון
                   </span>
                   <span className="legend-badge pill-subsidized pill-border-solid">
-                    מעון סמל / צהרון מפוקח
+                    מעון סמל / מפוקח
                   </span>
                   <span className="legend-badge pill-no-price pill-border-dashed">
                     טרם דווח מחיר
@@ -1363,10 +1502,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
               {colorMode === 'reports_count' && (
                 <>
                   <span className="legend-badge pill-affordable pill-border-solid">
-                    קונצנזוס (3+ דיווחים · קו רציף)
+                    קונצנזוס (3+ דיווחים)
                   </span>
                   <span className="legend-badge pill-subsidized pill-border-dashed">
-                    1–2 דיווחים (קו מקווקו)
+                    1–2 דיווחים
                   </span>
                   <span className="legend-badge pill-no-price pill-border-dashed">
                     טרם דווח (0 דיווחים)
@@ -1379,10 +1518,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
 
         <button
           type="button"
-          className={`map-legend-toggle-btn ${legendOpen ? 'active' : ''}`}
+          className={`map-legend-toggle-btn icon-only ${legendOpen ? 'active' : ''}`}
           aria-expanded={legendOpen}
-          aria-label="פתיחה או סגירה של מקרא המפה"
-          title="מקרא מפה"
+          aria-label="פתיחה או סגירה של מקרא וצביעת המפה"
+          title="צביעה ומקרא מפה"
           onClick={() => setLegendOpen((prev) => !prev)}
         >
           <span className="legend-toggle-dots" aria-hidden="true">
@@ -1390,16 +1529,205 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             <span className="dot dot-orange" />
             <span className="dot dot-teal" />
           </span>
-          <span className="legend-toggle-label">מקרא</span>
         </button>
       </div>
 
-      {/* כרטיסון תצוגה מקדימה צף בתחתית המפה במצב "מפה מלאה" במובייל (בסגנון Airbnb / Google Maps) */}
-      {peekDaycare && (
+      {/* חלונית תחתונה לקביעת רדיוס סביב המיקום הנבחר */}
+      {radiusSheetOpen && addressPin && onAddressRadiusChange && (
         <div
-          className="mobile-map-peek-card"
+          className="map-radius-bottom-sheet"
+          role="dialog"
+          aria-label="קביעת רדיוס"
+        >
+          <div className="radius-sheet-header">
+            <strong className="radius-sheet-title">קביעת רדיוס</strong>
+            <div className="radius-sheet-inline-input-group">
+              <input
+                type="text"
+                inputMode="decimal"
+                className="radius-sheet-number-input"
+                aria-label="הזנת רדיוס ידנית"
+                value={radiusTextDraft}
+                onFocus={() => {
+                  isEditingRadiusTextRef.current = true;
+                }}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setRadiusTextDraft(raw);
+                  const trimmed = raw.trim();
+                  if (trimmed === '') return;
+                  const num = Number(trimmed);
+                  if (!Number.isFinite(num) || num < 0) return;
+                  if (num === 0) {
+                    applyRadiusMeters(0);
+                    return;
+                  }
+                  const metersVal = radiusUnit === 'km' ? num * 1000 : num;
+                  if (metersVal >= 50) {
+                    applyRadiusMeters(metersVal);
+                  }
+                }}
+                onBlur={() => {
+                  isEditingRadiusTextRef.current = false;
+                  const trimmed = radiusTextDraft.trim();
+                  const num = Number(trimmed);
+                  if (trimmed === '' || !Number.isFinite(num) || num <= 0) {
+                    if (trimmed === '0') {
+                      applyRadiusMeters(0);
+                      setRadiusTextDraft('0');
+                    } else {
+                      setRadiusTextDraft(
+                        formatRadiusForUnit(
+                          addressRadiusMeters,
+                          radiusUnit,
+                          isRadiusActive
+                        )
+                      );
+                    }
+                    return;
+                  }
+                  const metersVal = radiusUnit === 'km' ? num * 1000 : num;
+                  applyRadiusMeters(metersVal);
+                  setRadiusTextDraft(
+                    formatRadiusForUnit(
+                      Math.min(10000, Math.max(50, Math.round(metersVal))),
+                      radiusUnit,
+                      true
+                    )
+                  );
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+              />
+              <div className="radius-unit-switch" role="group" aria-label="יחידת מרחק">
+                <button
+                  type="button"
+                  className={`radius-unit-btn ${radiusUnit === 'km' ? 'active' : ''}`}
+                  onClick={() => {
+                    isEditingRadiusTextRef.current = false;
+                    setRadiusUnit('km');
+                    setRadiusTextDraft(
+                      formatRadiusForUnit(addressRadiusMeters, 'km', isRadiusActive)
+                    );
+                  }}
+                >
+                  ק״מ
+                </button>
+                <button
+                  type="button"
+                  className={`radius-unit-btn ${radiusUnit === 'm' ? 'active' : ''}`}
+                  onClick={() => {
+                    isEditingRadiusTextRef.current = false;
+                    setRadiusUnit('m');
+                    setRadiusTextDraft(
+                      formatRadiusForUnit(addressRadiusMeters, 'm', isRadiusActive)
+                    );
+                  }}
+                >
+                  מ׳
+                </button>
+              </div>
+            </div>
+            {(onToggleRadiusActive || onClearAddressPin) && (
+              <button
+                type="button"
+                className="radius-cancel-link"
+                onClick={() => {
+                  isEditingRadiusTextRef.current = false;
+                  setRadiusSheetOpen(false);
+                  if (onToggleRadiusActive) {
+                    onToggleRadiusActive(false);
+                  } else {
+                    onClearAddressPin?.();
+                  }
+                }}
+              >
+                ביטול רדיוס
+              </button>
+            )}
+          </div>
+
+          <div className="radius-aligned-slider-block">
+            <div className="radius-landmarks-aligned-track">
+              {RADIUS_LANDMARKS.map((lm, idx) => {
+                const pct = (idx / (RADIUS_LANDMARKS.length - 1)) * 100;
+                const posClass =
+                  idx === 0
+                    ? 'edge-start'
+                    : idx === RADIUS_LANDMARKS.length - 1
+                      ? 'edge-end'
+                      : 'mid';
+                const isActiveMark =
+                  lm.meters === 0
+                    ? !isRadiusActive
+                    : isRadiusActive &&
+                      Math.abs(addressRadiusMeters - lm.meters) <= 40;
+                return (
+                  <button
+                    key={lm.meters}
+                    type="button"
+                    style={{ right: `${pct}%` }}
+                    className={`radius-landmark-btn aligned ${posClass} ${
+                      isActiveMark ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      isEditingRadiusTextRef.current = false;
+                      applyRadiusMeters(lm.meters);
+                    }}
+                  >
+                    {lm.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <input
+              type="range"
+              dir="rtl"
+              className="radius-smooth-slider"
+              aria-label="סליידר רדיוס במטרים"
+              min={0}
+              max={1000}
+              step={1}
+              value={
+                isRadiusActive
+                  ? metersToRadiusSliderPos(addressRadiusMeters)
+                  : 0
+              }
+              onChange={(e) => {
+                isEditingRadiusTextRef.current = false;
+                applyRadiusMeters(radiusSliderPosToMeters(Number(e.target.value)));
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            className="radius-confirm-btn"
+            onClick={() => setRadiusSheetOpen(false)}
+          >
+            אישור
+          </button>
+        </div>
+      )}
+
+      {/* כרטיסון תצוגה מקדימה נקי ואינטואיטיבי (מובייל + לפטופ): לחיצה על הכרטיסון פותחת כרטיס מלא, לחיצה על המפה סוגרת */}
+      {peekDaycare && !radiusSheetOpen && (
+        <div
+          className="mobile-map-peek-card clickable-peek-card"
           role="region"
           aria-label="תצוגה מקדימה של מסגרת"
+          tabIndex={0}
+          onClick={() => onOpenFullProfile(peekDaycare)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenFullProfile(peekDaycare);
+            }
+          }}
           onTouchStart={(e) => {
             peekTouchStartXRef.current = e.touches[0]?.clientX ?? null;
           }}
@@ -1409,20 +1737,28 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             const endX = e.changedTouches[0]?.clientX;
             if (startX === null || endX === undefined) return;
             const dx = endX - startX;
-            if (Math.abs(dx) > 45 && items.length > 1) {
+            if (Math.abs(dx) > 45 && peekNavItems.length > 1) {
               stepPeekDaycare(dx > 0 ? 1 : -1);
             }
           }}
         >
           <div className="peek-card-top-row">
             <div className="peek-card-title-group">
-              {items.length > 1 && (
-                <div className="peek-nav-pair" role="group" aria-label="מעבר בין מסגרות במפה">
+              {peekNavItems.length > 1 && (
+                <div
+                  className="peek-nav-pair"
+                  role="group"
+                  aria-label="מעבר בין מסגרות במפה"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
                     className="peek-nav-arrow"
                     aria-label="המסגרת הקודמת במפה"
-                    onClick={() => stepPeekDaycare(-1)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      stepPeekDaycare(-1);
+                    }}
                   >
                     <svg
                       width="14"
@@ -1442,7 +1778,10 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
                     type="button"
                     className="peek-nav-arrow"
                     aria-label="המסגרת הבאה במפה"
-                    onClick={() => stepPeekDaycare(1)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      stepPeekDaycare(1);
+                    }}
                   >
                     <svg
                       width="14"
@@ -1463,7 +1802,16 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
               <strong className="peek-card-title">{peekDaycare.name}</strong>
             </div>
 
-            <div className="peek-card-icon-actions">
+            <div className="peek-card-right-end">
+              <span
+                className={`peek-card-price-pill ${
+                  peekDaycare.headline_price_nis === null ? 'muted' : ''
+                }`}
+              >
+                {peekDaycare.headline_price_nis !== null
+                  ? `₪${peekDaycare.headline_price_nis.toLocaleString()}`
+                  : 'טרם דווח'}
+              </span>
               {onToggleSaveId && (
                 <button
                   type="button"
@@ -1473,27 +1821,23 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
                       ? 'הסרה מהמועדפים'
                       : 'שמירה במועדפים'
                   }
-                  onClick={() => onToggleSaveId(peekDaycare.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSaveId(peekDaycare.id);
+                  }}
                 >
                   <HeartIcon filled={savedSet.has(peekDaycare.id)} size={15} />
                 </button>
               )}
-              <button
-                type="button"
-                className="peek-close-btn"
-                aria-label="סגירת תצוגה מקדימה"
-                onClick={() => onSelectDaycare(null)}
-              >
-                ✕
-              </button>
             </div>
           </div>
 
-          <div className="peek-card-sub-row">
-            <span className="peek-card-address">{peekDaycare.address}</span>
+          <div className="peek-card-location-row">
+            <span className="peek-meta-addr" title={peekDaycare.address}>
+              📍 {peekDaycare.address}
+            </span>
             {addressPin && (
-              <span className="peek-distance-chip">
-                📍{' '}
+              <span className="peek-dist-pill">
                 {formatDistanceAndWalkHe(
                   computeDistanceMeters(
                     addressPin.lat,
@@ -1506,44 +1850,27 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
             )}
           </div>
 
-          <div className="peek-card-bottom-row">
-            <div className="peek-card-badges">
-              <span className="compact-age-pill">
+          <div className="peek-card-badges-row">
+            <span className="compact-age-pill peek-age-pill">
+              <span className="bidi-num">
                 {formatCompactAgeRange(
                   peekDaycare.target_age_groups,
                   peekDaycare.age_group_label_he
                 )}
               </span>
-              <span
-                className={`peek-card-price ${peekDaycare.headline_price_nis === null ? 'muted' : ''}`}
-              >
-                {peekDaycare.headline_price_nis !== null
-                  ? `₪${peekDaycare.headline_price_nis.toLocaleString()}`
-                  : 'טרם דווח'}
-              </span>
+            </span>
+            <span className="peek-license-pill">
               <span
                 className={`licensing-icon ${peekDaycare.license_icon_code}`}
                 title={peekDaycare.license_status_label_he}
                 aria-label={peekDaycare.license_status_label_he}
               />
-            </div>
-
-            <div className="peek-card-ctas">
-              <button
-                type="button"
-                className="peek-report-mini-btn"
-                onClick={() => onReportPriceForDaycare(peekDaycare)}
-              >
-                + מחיר
-              </button>
-              <button
-                type="button"
-                className="peek-open-full-btn"
-                onClick={() => onOpenFullProfile(peekDaycare)}
-              >
-                לכרטיס הגן המלא
-              </button>
-            </div>
+              <span className="peek-license-text">
+                {peekDaycare.is_subsidized
+                  ? 'מעון סמל'
+                  : peekDaycare.license_status_label_he}
+              </span>
+            </span>
           </div>
         </div>
       )}

@@ -18,6 +18,7 @@ import {
   setAdminReportHidden,
   updateAdminCorrectionStatus,
   updateAdminFeedback,
+  verifyAdminBenchmarks,
 } from '../../services/api-client';
 import { useModalDismiss } from '../shell/useModalDismiss';
 
@@ -110,6 +111,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     []
   );
   const [loadingData, setLoadingData] = useState(false);
+  const [verifyingBenchmarks, setVerifyingBenchmarks] = useState(false);
 
   // פילטרים ומיון — משובים
   const [fbSearch, setFbSearch] = useState('');
@@ -607,6 +609,52 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     </span>
                     <span className="admin-kpi-lbl">עדכון ETL אחרון</span>
                   </div>
+                </div>
+              )}
+
+              {overview?.benchmark_status && (
+                <div
+                  className={`admin-benchmark-banner ${
+                    overview.benchmark_status.needs_attention ? 'warning' : 'ok'
+                  }`}
+                  role={overview.benchmark_status.needs_attention ? 'alert' : 'status'}
+                >
+                  <div className="admin-benchmark-banner-text">
+                    <strong>
+                      {overview.benchmark_status.needs_attention
+                        ? '⚠️ נדרש אימות/עדכון תעריפי מעון סמל (G-06): '
+                        : '✅ תעריפי מעון סמל מפוקחים (G-06): '}
+                    </strong>
+                    <span>{overview.benchmark_status.message_he}</span>{' '}
+                    <a
+                      href={overview.benchmark_status.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="admin-benchmark-link"
+                    >
+                      דף הצו ב-gov.il ↗
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-benchmark-check-btn"
+                    disabled={verifyingBenchmarks}
+                    onClick={async () => {
+                      setVerifyingBenchmarks(true);
+                      try {
+                        const report = await verifyAdminBenchmarks();
+                        if (report) {
+                          setOverview((prev) =>
+                            prev ? { ...prev, benchmark_status: report } : prev
+                          );
+                        }
+                      } finally {
+                        setVerifyingBenchmarks(false);
+                      }
+                    }}
+                  >
+                    {verifyingBenchmarks ? 'בודק...' : '🔄 בדוק עכשיו מול gov.il'}
+                  </button>
                 </div>
               )}
 

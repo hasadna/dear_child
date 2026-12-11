@@ -90,17 +90,6 @@ function formatShortTrustTag(daycare: DaycareDetailDto): string | null {
   return 'דיווח בודד';
 }
 
-const SOURCE_SYSTEM_LABELS_HE: Record<string, string> = {
-  moe_getmeonot: 'מרשם מעונות היום (משרד החינוך)',
-  moe_mosdot: 'מאגר מוסדות חינוך (משרד החינוך)',
-  mol_daycare: 'מרשם מעונות סמל (משרד העבודה)',
-  welfare: 'מרשם מסגרות (משרד הרווחה)',
-  tlv_gis_925: 'שכבת GIS עירונית (עיריית ת״א-יפו)',
-  tlv_gis_624: 'מעונות מוכרים לגיל הרך (GIS עיריית ת״א-יפו)',
-  obudget: 'מפתח התקציב (הסדנא לידע ציבורי)',
-  facilities_datapackage: 'מאגר המסגרות המאוחד',
-};
-
 function formatSizeBucketShort(bucket?: string): string {
   switch (bucket) {
     case '7_or_more':
@@ -180,6 +169,9 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
   const [historyYearMenuOpen, setHistoryYearMenuOpen] = useState(false);
   const historyYearBtnRef = useRef<HTMLButtonElement | null>(null);
   const historyYearMenuRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number; ignore: boolean } | null>(
+    null
+  );
 
   // סינון ומיון מובנים (Built-in) בכותרות העמודות של טבלת דיווחי ההורים
   type ReportColKey =
@@ -513,7 +505,34 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="profile-modal-card profile-modal-with-sticky-footer">
+      <div
+        className="profile-modal-card profile-modal-with-sticky-footer"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          const targetEl = e.target instanceof HTMLElement ? e.target : null;
+          const inHorizScroll = Boolean(
+            targetEl?.closest('.reports-table-scroll-wrap, input, select, textarea')
+          );
+          swipeStartRef.current = t
+            ? { x: t.clientX, y: t.clientY, ignore: inHorizScroll }
+            : null;
+        }}
+        onTouchEnd={(e) => {
+          const st = swipeStartRef.current;
+          swipeStartRef.current = null;
+          const end = e.changedTouches[0];
+          if (!st || st.ignore || !end) return;
+          const dx = end.clientX - st.x;
+          const dy = end.clientY - st.y;
+          if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+            if (dx > 0 && hasNext && onNavigateNext) {
+              onNavigateNext();
+            } else if (dx < 0 && hasPrev && onNavigatePrev) {
+              onNavigatePrev();
+            }
+          }
+        }}
+      >
         <div className="profile-modal-scroll-body" ref={profileScrollBodyRef}>
           {/* כפתור סגירה ✕ בלבד נשאר דביק (sticky) בזמן גלילה; שאר כפתורי הניווט והשמירה נגללים עם ראש הכרטיס */}
           <div className="profile-sticky-close-only">
@@ -541,6 +560,35 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
                   <HeartIcon filled={isSaved} size={17} />
                 </button>
               )}
+              <button
+                type="button"
+                className={`profile-share-icon-btn ${copiedShare ? 'copied' : ''}`}
+                aria-label="שיתוף"
+                title={copiedShare ? 'הקישור הועתק!' : 'שיתוף כרטיס הגן'}
+                onClick={handleShareDaycare}
+              >
+                {copiedShare ? (
+                  '✓'
+                ) : (
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                )}
+              </button>
             </div>
 
             <div className="profile-top-center-slot">
@@ -612,11 +660,20 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
               {daycare.name}
             </h2>
             <div className="profile-header-top-left-badges">
-              <span className={`status-pill-badge ${daycare.license_icon_code}`}>
-                {daycare.license_status_label_he}
-              </span>
-              {daycare.is_subsidized && (
+              {daycare.is_subsidized &&
+              daycare.license_status === 'symbol_recognized' ? (
                 <span className="subsidized-inline-tag">מסובסד</span>
+              ) : (
+                <>
+                  <span
+                    className={`status-pill-badge ${daycare.license_icon_code}`}
+                  >
+                    {daycare.license_status_label_he}
+                  </span>
+                  {daycare.is_subsidized && (
+                    <span className="subsidized-inline-tag">מסובסד</span>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -663,19 +720,6 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
             )}
           </p>
 
-          {officialMetaItems.length > 0 && (
-            <div className="profile-official-meta-line centered-row">
-              {officialMetaItems.map((meta, idx) => (
-                <React.Fragment key={meta.label}>
-                  {idx > 0 && <span className="meta-dot"> · </span>}
-                  <span>
-                    <strong>{meta.label}:</strong> {meta.value}
-                  </span>
-                </React.Fragment>
-              ))}
-            </div>
-          )}
-
           {daycare.has_active_stop_order && (
             <div className="stop-order-alert" role="alert">
               ⚠️ אזהרה רשמית: למסגרת זו קיים צו הפסקה מנהלי פעיל במרשם משרד
@@ -695,7 +739,10 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
             </div>
           )}
 
-          {daycare.regulatory_context_he && (
+          {(daycare.license_status_label_he ||
+            officialMetaItems.length > 0 ||
+            daycare.operator_corp_id ||
+            daycare.official_last_checked_at) && (
             <div className="profile-regulatory-toggle-wrap centered-toggle">
               <button
                 type="button"
@@ -707,39 +754,31 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
               </button>
               {showRegulatoryInfo && (
                 <div className="regulatory-context-box">
-                  <div>{daycare.regulatory_context_he}</div>
-                  {(daycare.operator_corp_id ||
-                    daycare.official_last_checked_at ||
-                    (daycare.external_sources &&
-                      daycare.external_sources.length > 0)) && (
-                    <div className="regulatory-meta-list">
-                      {daycare.operator_corp_id && (
-                        <div>
-                          <strong>ח.פ. / ע״ר תאגיד:</strong>{' '}
-                          {daycare.operator_corp_id}
-                        </div>
-                      )}
-                      {daycare.official_last_checked_at && (
-                        <div>
-                          <strong>בדיקה אחרונה במרשם:</strong>{' '}
-                          {daycare.official_last_checked_at}
-                        </div>
-                      )}
-                      {daycare.external_sources &&
-                        daycare.external_sources.length > 0 && (
-                          <div>
-                            <strong>מקורות רשמיים מוצלבים:</strong>{' '}
-                            {daycare.external_sources
-                              .map(
-                                (s) =>
-                                  SOURCE_SYSTEM_LABELS_HE[s.source_system] ||
-                                  s.source_system
-                              )
-                              .join(' · ')}
-                          </div>
-                        )}
-                    </div>
-                  )}
+                  <div className="regulatory-meta-list">
+                    {daycare.license_status_label_he && (
+                      <div>
+                        <strong>סטטוס רישוי:</strong>{' '}
+                        {daycare.license_status_label_he}
+                      </div>
+                    )}
+                    {officialMetaItems.map((meta) => (
+                      <div key={meta.label}>
+                        <strong>{meta.label}:</strong> {meta.value}
+                      </div>
+                    ))}
+                    {daycare.operator_corp_id && (
+                      <div>
+                        <strong>ח.פ. / ע״ר תאגיד:</strong>{' '}
+                        {daycare.operator_corp_id}
+                      </div>
+                    )}
+                    {daycare.official_last_checked_at && (
+                      <div>
+                        <strong>בדיקה אחרונה במרשם:</strong>{' '}
+                        {daycare.official_last_checked_at}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -763,16 +802,13 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
               (!daycare.individual_reports ||
                 daycare.individual_reports.length === 0) && (
                 <div className="cold-start-cta-row">
-                  <span className="cold-start-cta-text">
-                    מכירים את המחיר במסגרת זו? עזרו להורים בשכונה באנונימיות מלאה:
-                  </span>
                   <button
                     type="button"
                     className="cold-start-cta-btn"
                     aria-label="היו הראשונים לדווח מחיר"
                     onClick={() => onOpenReportModal(daycare, false)}
                   >
-                    ➕ היו הראשונים לדווח (60 שנ׳)
+                    ➕ היו הראשונים לדווח (30 שנ׳)
                   </button>
                 </div>
               )}
@@ -824,6 +860,127 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {daycare.regulated_benchmark && (
+            <div
+              className={`regulated-benchmark-box kind-${daycare.regulated_benchmark.kind}`}
+              aria-label="תעריף ממשלתי מפוקח להשוואה"
+            >
+              {daycare.regulated_benchmark.kind === 'symbol_regulated' &&
+                daycare.regulated_benchmark.symbol_tiers && (
+                  <>
+                    <div className="regulated-bench-header">
+                      <span className="regulated-bench-title">
+                        🏛️ {daycare.regulated_benchmark.title_he}
+                      </span>
+                    </div>
+                    <div className="regulated-tiers-grid">
+                      {daycare.regulated_benchmark.symbol_tiers.map((tier) => (
+                        <div key={tier.age_group} className="regulated-tier-chip">
+                          <span className="regulated-tier-label">{tier.label_he}</span>
+                          <strong className="regulated-tier-price">
+                            ₪{tier.monthly_max_nis.toLocaleString()}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="regulated-bench-footer">
+                      <span>{daycare.regulated_benchmark.subtitle_he}</span>{' '}
+                      <a
+                        href={daycare.regulated_benchmark.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="regulated-bench-link"
+                      >
+                        {daycare.regulated_benchmark.source_label_he} ↗
+                      </a>
+                    </div>
+                  </>
+                )}
+
+              {daycare.regulated_benchmark.kind === 'municipal_kindergarten' &&
+                daycare.regulated_benchmark.municipal_info && (
+                  <>
+                    <div className="regulated-bench-header">
+                      <span className="regulated-bench-title">
+                        🏛️ {daycare.regulated_benchmark.title_he}
+                      </span>
+                    </div>
+                    <div className="regulated-municipal-rows">
+                      <div className="regulated-municipal-row">
+                        <span className="regulated-mun-badge">חינם</span>
+                        <span>
+                          {daycare.regulated_benchmark.municipal_info.morning_label_he}
+                        </span>
+                      </div>
+                      <div className="regulated-municipal-row">
+                        <span className="regulated-mun-badge tzaharon">צהרון</span>
+                        <span>
+                          <strong>
+                            {daycare.regulated_benchmark.municipal_info.tzaharon_label_he}:
+                          </strong>{' '}
+                          {daycare.regulated_benchmark.municipal_info.tzaharon_range_he}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="regulated-bench-footer">
+                      <span>{daycare.regulated_benchmark.subtitle_he}</span>{' '}
+                      <a
+                        href={daycare.regulated_benchmark.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="regulated-bench-link"
+                      >
+                        {daycare.regulated_benchmark.source_label_he} ↗
+                      </a>
+                    </div>
+                  </>
+                )}
+
+              {daycare.regulated_benchmark.kind === 'private_reference' &&
+                daycare.regulated_benchmark.private_gap && (
+                  <div className="regulated-private-gap-bar">
+                    <div className="regulated-private-gap-main">
+                      <span>
+                        ⚖️ פער מול מעון סמל מפוקח (
+                        {daycare.regulated_benchmark.private_gap.matched_age_label_he}
+                        {' · '}₪
+                        {daycare.regulated_benchmark.private_gap.regulated_monthly_nis.toLocaleString()}
+                        ):
+                      </span>{' '}
+                      <strong
+                        className={`regulated-gap-val ${
+                          daycare.regulated_benchmark.private_gap.monthly_diff_nis > 0
+                            ? 'higher'
+                            : 'lower'
+                        }`}
+                      >
+                        <span className="bidi-num">
+                          {daycare.regulated_benchmark.private_gap.monthly_diff_nis > 0
+                            ? `+₪${daycare.regulated_benchmark.private_gap.monthly_diff_nis.toLocaleString()}`
+                            : daycare.regulated_benchmark.private_gap.monthly_diff_nis < 0
+                              ? `-₪${Math.abs(daycare.regulated_benchmark.private_gap.monthly_diff_nis).toLocaleString()}`
+                              : '₪0'}
+                        </span>{' '}
+                        לחודש
+                        {daycare.regulated_benchmark.private_gap.annual_diff_nis !== 0 && (
+                          <>
+                            {' '}
+                            (
+                            <span className="bidi-num">
+                              {daycare.regulated_benchmark.private_gap.annual_diff_nis > 0
+                                ? `+₪${daycare.regulated_benchmark.private_gap.annual_diff_nis.toLocaleString()}`
+                                : `-₪${Math.abs(daycare.regulated_benchmark.private_gap.annual_diff_nis).toLocaleString()}`}
+                            </span>{' '}
+                            לשנה)
+                          </>
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+                )}
             </div>
           )}
         </section>
@@ -1943,9 +2100,17 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
             </div>
           )}
 
-          <footer className="reliance-disclaimer-box quiet-disclaimer">
-            {daycare.reliance_disclaimer_he}
-          </footer>
+          <details className="reliance-disclaimer-collapsible">
+            <summary className="reliance-disclaimer-summary">
+              <span>ℹ️ הבהרה משפטית ואחריות</span>
+              <span className="disclaimer-chevron" aria-hidden="true">
+                ▾
+              </span>
+            </summary>
+            <footer className="reliance-disclaimer-box quiet-disclaimer">
+              {daycare.reliance_disclaimer_he}
+            </footer>
+          </details>
         </section>
         </div>
 
@@ -1973,35 +2138,6 @@ export const DaycareProfileModal: React.FC<DaycareProfileModalProps> = ({
                 onClick={() => onOpenReportModal(daycare, true)}
               >
                 🗑️ ביטול דיווח
-              </button>
-              <button
-                type="button"
-                className={`profile-share-icon-btn ${copiedShare ? 'copied' : ''}`}
-                aria-label="שיתוף"
-                title={copiedShare ? 'הקישור הועתק!' : 'שיתוף כרטיס הגן'}
-                onClick={handleShareDaycare}
-              >
-                {copiedShare ? (
-                  '✓'
-                ) : (
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="18" cy="5" r="3" />
-                    <circle cx="6" cy="12" r="3" />
-                    <circle cx="18" cy="19" r="3" />
-                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                  </svg>
-                )}
               </button>
             </div>
           </div>
