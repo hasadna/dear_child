@@ -294,9 +294,13 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   const [radiusUnit, setRadiusUnit] = useState<'km' | 'm'>('km');
   const [radiusTextDraft, setRadiusTextDraft] = useState<string>('1');
   const isEditingRadiusTextRef = useRef<boolean>(false);
-  const [colocatedGroup, setColocatedGroup] = useState<DaycareDetailDto[] | null>(
+  const [colocatedGroupIds, setColocatedGroupIds] = useState<string[] | null>(
     null
   );
+
+  const setColocatedGroup = (group: DaycareDetailDto[] | null) => {
+    setColocatedGroupIds(group && group.length > 0 ? group.map((d) => d.id) : null);
+  };
 
   const formatRadiusForUnit = (meters: number, unit: 'km' | 'm', active: boolean): string => {
     if (!active || meters <= 0) return '0';
@@ -320,7 +324,7 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
   useModalDismiss(attributionOpen, () => setAttributionOpen(false));
   useModalDismiss(legendOpen, () => setLegendOpen(false));
   useModalDismiss(radiusSheetOpen, () => setRadiusSheetOpen(false));
-  useModalDismiss(colocatedGroup !== null, () => setColocatedGroup(null));
+  useModalDismiss(colocatedGroupIds !== null, () => setColocatedGroup(null));
 
   // סגירת חלונות סוג מפה, קרדיט או מקרא בלחיצה מחוץ להם
   useEffect(() => {
@@ -647,6 +651,21 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
     () => new Map<string, DaycareDetailDto>(items.map((it) => [it.id, it])),
     [items]
   );
+
+  // סנכרון חי של חלונית המסגרות החופפות מול תוצאות הסינון: מסגרות שכבר לא מתאימות לפילטר מוסרות, ואם לא נשארה אף מסגרת — החלונית נסגרת
+  const colocatedGroup = useMemo(() => {
+    if (!colocatedGroupIds || colocatedGroupIds.length === 0) return null;
+    const active = colocatedGroupIds
+      .map((id) => itemById.get(id))
+      .filter((dc): dc is DaycareDetailDto => Boolean(dc));
+    return active.length > 0 ? active : null;
+  }, [colocatedGroupIds, itemById]);
+
+  useEffect(() => {
+    if (colocatedGroupIds && !colocatedGroup) {
+      setColocatedGroupIds(null);
+    }
+  }, [colocatedGroupIds, colocatedGroup]);
 
   const syncClusterIndex = useMemo(() => {
     if (typeof Worker !== 'undefined' && items.length >= 1500) {

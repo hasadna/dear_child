@@ -11,6 +11,8 @@
     "db:migrate": "node dist/db/migrate.js",
     "db:seed": "node dist/db/seed-dictionaries.js",
     "etl:sync": "node dist/etl/run-sync.js",
+    "geocode:reconcile": "node dist/etl/run-reconcile.js",
+    "geocode:backfill": "node dist/etl/run-geocode-backfill.js",
     "admin:corrections": "node dist/cli/manage-corrections.js",
     "test": "vitest run"
   },

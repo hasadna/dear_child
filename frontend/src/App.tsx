@@ -374,6 +374,14 @@ const DearChildWorkspace: React.FC = () => {
     return base.filter((it) => savedSet.has(it.id));
   }, [allDaycares, filters, savedOnly, savedSet]);
 
+  // אם הסינון הפעיל הסיר את הגן הנבחר מהתוצאות (וכרטיס הגן אינו פתוח), מנקים את הבחירה
+  useEffect(() => {
+    if (!selectedId || profileDaycare || isLoadingDaycares) return;
+    if (!filteredItems.some((it) => it.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [selectedId, filteredItems, profileDaycare, isLoadingDaycares]);
+
   // סנכרון רשימת המוסדות בצד ימין:
   // 1) כשמצב "שמורים בלבד" פעיל ללא כתובת — מציגים את כלל המסגרות השמורות
   // 2) כשיש כתובת + רדיוס פעילים — הרדיוס גובר על גבולות המפה (אפשרות א׳)
