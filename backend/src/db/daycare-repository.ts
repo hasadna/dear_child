@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { stripMobilePhoneForBulkExport } from '../config/meta-envelope.js';
 import {
+  BenchmarkVerificationReport,
+  checkBenchmarkFreshness,
+} from '../etl/benchmark-verifier.js';
+import {
   haversineDistanceMeters,
   trigramSimilarity,
 } from '../etl/csv-utils.js';
@@ -24,9 +28,13 @@ import {
 } from '../services/regulatory-formatter.js';
 import {
   BASELINE_ISRAEL_CITIES,
+  BASELINE_ISRAEL_NEIGHBORHOODS,
   BASELINE_REGULATED_BENCHMARKS,
+  buildDaycareRegulatedBenchmarkInfo,
+  getSymbolBenchmarkPrice,
   normalizeCityName,
   normalizeStreetName,
+  RegulatedBenchmarkInfoDto,
 } from './seed-dictionaries.js';
 import { getActiveSchoolYear } from '../utils/school-years.js';
 
@@ -245,6 +253,7 @@ export interface DaycareDetailDto {
     target_price_nis: number | null;
     regulated_symbol_benchmark_nis: number;
     private_vs_regulated_annual_gap_nis: number | null;
+    regulated_benchmark: RegulatedBenchmarkInfoDto | null;
     comparisons: {
       benchmark_scope:
         | 'radius_1km'
@@ -302,7 +311,7 @@ export interface AreaStatsDto {
 }
 
 export interface AutocompleteLocationDto {
-  kind: 'city' | 'street' | 'address' | 'daycare';
+  kind: 'city' | 'neighborhood' | 'street' | 'address' | 'daycare';
   matched_by?: 'name' | 'symbol' | 'address';
   id: string;
   label_he: string;
@@ -374,6 +383,7 @@ export interface AdminOverviewStats {
   active_parent_reports_count: number;
   open_feedback_count: number;
   open_corrections_count: number;
+  benchmark_status: BenchmarkVerificationReport;
 }
 
 export interface AdminCorrectionListItem extends CorrectionRequestRecord {
@@ -423,10 +433,13 @@ export interface DaycareRepository {
   geocodeFreeAddress(params: {
     q: string;
     city_code?: number;
+    kind?: 'city' | 'neighborhood' | 'street' | 'address';
   }): Promise<{
     label_he: string;
     lat: number;
     lng: number;
+    bbox?: [[number, number], [number, number]] | null;
+    geojson?: Record<string, unknown> | null;
     provider: 'cache' | 'nominatim' | 'city_fallback';
   } | null>;
   getSanityCheckReferenceMedian(params: {
@@ -1480,11 +1493,36 @@ export class InMemoryDaycareRepository implements DaycareRepository {
       cityTrackPrices
     );
 
-    const regulatedSymbolBenchmark = 2515;
+    const primaryAgeGroup =
+      currentYearMatrix[0]?.age_group ??
+      parsePgAgeGroupsArray(d.age_groups_supported)[0] ??
+      null;
+    const matchedSymbolAge: '0_1' | '1_2' | '2_3' =
+      primaryAgeGroup === '0_1' ||
+      primaryAgeGroup === '1_2' ||
+      primaryAgeGroup === '2_3'
+        ? primaryAgeGroup
+        : '1_2';
+    const regulatedSymbolBenchmark = getSymbolBenchmarkPrice(
+      schoolYear,
+      matchedSymbolAge
+    );
     const annualGap =
       targetPrice !== null
         ? (targetPrice - regulatedSymbolBenchmark) * 12
         : null;
+    const citySocioCluster =
+      BASELINE_ISRAEL_CITIES.find((c) => c.cityCode === d.city_code)
+        ?.socioEconomicCluster ?? null;
+    const regulatedBenchmarkInfo = buildDaycareRegulatedBenchmarkInfo({
+      schoolYear,
+      isSubsidizedSymbol: d.is_subsidized_symbol,
+      primaryTrack: d.primary_track,
+      licensingRegime: d.licensing_regime,
+      socioEconomicCluster: citySocioCluster,
+      targetAgeGroup: primaryAgeGroup,
+      targetPriceNis: targetPrice,
+    });
 
     // Individual reports (D-34: expose school_year only, NEVER reported_month or dedup_token!)
     const individualReports: DaycareDetailDto['individual_reports'] =
@@ -1572,6 +1610,7 @@ export class InMemoryDaycareRepository implements DaycareRepository {
         target_price_nis: targetPrice,
         regulated_symbol_benchmark_nis: regulatedSymbolBenchmark,
         private_vs_regulated_annual_gap_nis: annualGap,
+        regulated_benchmark: regulatedBenchmarkInfo,
         comparisons,
       },
       individual_reports: individualReports,
@@ -1673,6 +1712,7 @@ export class InMemoryDaycareRepository implements DaycareRepository {
     const { textTokens, joinedText, housePart, digitsOnly, isSymbolOnly } = parsed;
 
     const citiesResults: AutocompleteLocationDto[] = [];
+    const neighborhoodResults: AutocompleteLocationDto[] = [];
     const streetResults: AutocompleteLocationDto[] = [];
     const daycareResults: AutocompleteLocationDto[] = [];
 
@@ -1689,6 +1729,27 @@ export class InMemoryDaycareRepository implements DaycareRepository {
             city_name_he: c.cityNameHe,
             lat: c.lat,
             lng: c.lng,
+          });
+        }
+      }
+
+      for (const n of BASELINE_ISRAEL_NEIGHBORHOODS) {
+        if (params.city_code && n.cityCode !== params.city_code) continue;
+        const normNeigh = normalizeCityName(n.neighborhoodNameHe);
+        const normCity = normalizeCityName(n.cityNameHe);
+        const allMatch = textTokens.every(
+          (t) => normNeigh.includes(t) || normCity.includes(t)
+        );
+        const anyInNeigh = textTokens.some((t) => normNeigh.includes(t));
+        if (allMatch && anyInNeigh) {
+          neighborhoodResults.push({
+            kind: 'neighborhood',
+            id: `neighborhood:${n.cityCode}:${normNeigh}`,
+            label_he: `${n.neighborhoodNameHe}, ${n.cityNameHe}`,
+            city_code: n.cityCode,
+            city_name_he: n.cityNameHe,
+            lat: n.lat,
+            lng: n.lng,
           });
         }
       }
@@ -1771,23 +1832,49 @@ export class InMemoryDaycareRepository implements DaycareRepository {
     }
 
     const combined = housePart
-      ? [...streetResults, ...citiesResults, ...daycareResults]
-      : [...citiesResults, ...streetResults, ...daycareResults];
+      ? [...streetResults, ...citiesResults, ...neighborhoodResults, ...daycareResults]
+      : [...citiesResults, ...neighborhoodResults, ...streetResults, ...daycareResults];
     return combined.slice(0, limit);
   }
 
   async geocodeFreeAddress(params: {
     q: string;
     city_code?: number;
+    kind?: 'city' | 'neighborhood' | 'street' | 'address';
   }): Promise<{
     label_he: string;
     lat: number;
     lng: number;
+    bbox?: [[number, number], [number, number]] | null;
+    geojson?: Record<string, unknown> | null;
     provider: 'cache' | 'nominatim' | 'city_fallback';
   } | null> {
     const q = params.q.trim();
     if (q.length < 2) return null;
     const normQ = normalizeCityName(q);
+
+    if (params.kind === 'neighborhood') {
+      const neigh = BASELINE_ISRAEL_NEIGHBORHOODS.find(
+        (n) =>
+          (!params.city_code || n.cityCode === params.city_code) &&
+          (q.includes(n.neighborhoodNameHe) ||
+            normQ.includes(normalizeCityName(n.neighborhoodNameHe)))
+      );
+      if (neigh) {
+        return {
+          label_he: q,
+          lat: neigh.lat,
+          lng: neigh.lng,
+          bbox: [
+            [neigh.lat - 0.008, neigh.lng - 0.008],
+            [neigh.lat + 0.008, neigh.lng + 0.008],
+          ],
+          geojson: null,
+          provider: 'city_fallback',
+        };
+      }
+    }
+
     const city = BASELINE_ISRAEL_CITIES.find(
       (c) =>
         (params.city_code && c.cityCode === params.city_code) ||
@@ -1799,6 +1886,14 @@ export class InMemoryDaycareRepository implements DaycareRepository {
       label_he: q,
       lat: city.lat,
       lng: city.lng,
+      bbox:
+        params.kind === 'address'
+          ? null
+          : [
+              [city.lat - 0.03, city.lng - 0.03],
+              [city.lat + 0.03, city.lng + 0.03],
+            ],
+      geojson: null,
       provider: 'city_fallback',
     };
   }
@@ -2063,6 +2158,7 @@ export class InMemoryDaycareRepository implements DaycareRepository {
       open_corrections_count: this.corrections.filter(
         (c) => c.status === 'pending'
       ).length,
+      benchmark_status: checkBenchmarkFreshness(),
     };
   }
 
@@ -2496,25 +2592,28 @@ export class PostgresDaycareRepository implements DaycareRepository {
       shelter_status: TriStateStatus;
       cameras_0_3_status: TriStateStatus;
       official_last_checked_at: string;
+      socio_economic_cluster: number | null;
     }>(
       `
       SELECT
-        daycare_id, external_facility_id, moe_symbol, mol_symbol,
-        display_name, official_registry_name, operator_entity_name,
-        operator_corp_id, city_code, city_name_he, neighborhood_he,
-        full_address_public, is_location_approximated,
-        ST_Y(geom) AS lat, ST_X(geom) AS lng,
-        official_phone_public, official_capacity, age_groups_supported::TEXT[] AS age_groups_supported,
-        primary_track, licensing_regime, license_status,
-        is_official_source, is_subsidized_symbol, has_active_stop_order,
-        has_official_sanction, official_sanction_date::TEXT,
-        official_sanction_text, shelter_status, cameras_0_3_status,
-        official_last_checked_at::TEXT
-      FROM public.daycares
-      WHERE daycare_id::TEXT = $1
-         OR moe_symbol = $1
-         OR mol_symbol = $1
-         OR external_facility_id = $1
+        d.daycare_id, d.external_facility_id, d.moe_symbol, d.mol_symbol,
+        d.display_name, d.official_registry_name, d.operator_entity_name,
+        d.operator_corp_id, d.city_code, d.city_name_he, d.neighborhood_he,
+        d.full_address_public, d.is_location_approximated,
+        ST_Y(d.geom) AS lat, ST_X(d.geom) AS lng,
+        d.official_phone_public, d.official_capacity, d.age_groups_supported::TEXT[] AS age_groups_supported,
+        d.primary_track, d.licensing_regime, d.license_status,
+        d.is_official_source, d.is_subsidized_symbol, d.has_active_stop_order,
+        d.has_official_sanction, d.official_sanction_date::TEXT,
+        d.official_sanction_text, d.shelter_status, d.cameras_0_3_status,
+        d.official_last_checked_at::TEXT,
+        c.socio_economic_cluster
+      FROM public.daycares d
+      LEFT JOIN public.cities c ON c.city_code = d.city_code
+      WHERE d.daycare_id::TEXT = $1
+         OR d.moe_symbol = $1
+         OR d.mol_symbol = $1
+         OR d.external_facility_id = $1
       LIMIT 1
       `,
       [daycareIdOrSymbol]
@@ -2731,11 +2830,40 @@ export class PostgresDaycareRepository implements DaycareRepository {
       cityTrackPrices
     );
 
-    const regulatedSymbolBenchmark = 2515;
+    const primaryAgeGroup =
+      currentYearMatrix[0]?.age_group ??
+      parsePgAgeGroupsArray(d.age_groups_supported)[0] ??
+      null;
+    const matchedSymbolAge: '0_1' | '1_2' | '2_3' =
+      primaryAgeGroup === '0_1' ||
+      primaryAgeGroup === '1_2' ||
+      primaryAgeGroup === '2_3'
+        ? primaryAgeGroup
+        : '1_2';
+    const regulatedSymbolBenchmark = getSymbolBenchmarkPrice(
+      schoolYear,
+      matchedSymbolAge
+    );
     const annualGap =
       targetPrice !== null
         ? (targetPrice - regulatedSymbolBenchmark) * 12
         : null;
+    const citySocioCluster =
+      (typeof d.socio_economic_cluster === 'number'
+        ? d.socio_economic_cluster
+        : null) ??
+      BASELINE_ISRAEL_CITIES.find((c) => c.cityCode === d.city_code)
+        ?.socioEconomicCluster ??
+      null;
+    const regulatedBenchmarkInfo = buildDaycareRegulatedBenchmarkInfo({
+      schoolYear,
+      isSubsidizedSymbol: d.is_subsidized_symbol,
+      primaryTrack: d.primary_track,
+      licensingRegime: d.licensing_regime,
+      socioEconomicCluster: citySocioCluster,
+      targetAgeGroup: primaryAgeGroup,
+      targetPriceNis: targetPrice,
+    });
 
     return {
       daycare: {
@@ -2797,6 +2925,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
         target_price_nis: targetPrice,
         regulated_symbol_benchmark_nis: regulatedSymbolBenchmark,
         private_vs_regulated_annual_gap_nis: annualGap,
+        regulated_benchmark: regulatedBenchmarkInfo,
         comparisons,
       },
       individual_reports: reportsRes.rows.map((r) => ({
@@ -2954,6 +3083,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
     const { textTokens, joinedText, housePart, digitsOnly, isSymbolOnly } = parsed;
 
     const citiesResults: AutocompleteLocationDto[] = [];
+    const neighborhoodResults: AutocompleteLocationDto[] = [];
     const streetResults: AutocompleteLocationDto[] = [];
     const daycareResults: AutocompleteLocationDto[] = [];
     const symbolResults: AutocompleteLocationDto[] = [];
@@ -3015,6 +3145,93 @@ export class PostgresDaycareRepository implements DaycareRepository {
               lng: c.lng,
             });
           }
+        }
+      }
+    }
+
+    // 1ב. שכונות (מתוך public.neighborhoods + השלמת BASELINE_ISRAEL_NEIGHBORHOODS)
+    const seenNeighborhoodKeys = new Set<string>();
+    if (!isSymbolOnly && !housePart && textTokens.length > 0) {
+      try {
+        const neighValues: unknown[] = [];
+        const neighWhere: string[] = [];
+        const neighAnyParts: string[] = [];
+        if (params.city_code !== undefined) {
+          neighValues.push(params.city_code);
+          neighWhere.push(`n.city_code = $${neighValues.length}`);
+        }
+        for (const t of textTokens) {
+          neighValues.push(`%${t}%`);
+          const idx = `$${neighValues.length}`;
+          neighWhere.push(
+            `(n.neighborhood_name_norm ILIKE ${idx} OR c.city_name_norm ILIKE ${idx})`
+          );
+          neighAnyParts.push(`n.neighborhood_name_norm ILIKE ${idx}`);
+        }
+        neighWhere.push(`(${neighAnyParts.join(' OR ')})`);
+        neighValues.push(`${joinedText}%`);
+        const prefixIdx = `$${neighValues.length}`;
+
+        const neighRes = await this.roPool.query<{
+          city_code: number;
+          city_name_he: string;
+          neighborhood_name_he: string;
+          lat: number;
+          lng: number;
+        }>(
+          `SELECT n.city_code, c.city_name_he, n.neighborhood_name_he,
+                  COALESCE(ST_Y(n.geom_centroid), ST_Y(c.geom_centroid), 32.0853) AS lat,
+                  COALESCE(ST_X(n.geom_centroid), ST_X(c.geom_centroid), 34.7818) AS lng
+           FROM public.neighborhoods n
+           JOIN public.cities c ON c.city_code = n.city_code
+           WHERE ${neighWhere.join(' AND ')}
+           ORDER BY (n.neighborhood_name_norm ILIKE ${prefixIdx}) DESC, n.daycares_count DESC, LENGTH(n.neighborhood_name_he) ASC
+           LIMIT 10`,
+          neighValues
+        );
+        for (const n of neighRes.rows) {
+          const key = `${n.city_code}:${normalizeCityName(n.neighborhood_name_he)}`;
+          if (seenNeighborhoodKeys.has(key)) continue;
+          seenNeighborhoodKeys.add(key);
+          neighborhoodResults.push({
+            kind: 'neighborhood',
+            id: `neighborhood:${key}`,
+            label_he: `${n.neighborhood_name_he}, ${n.city_name_he}`,
+            sublabel_he: '',
+            city_code: Number(n.city_code),
+            city_name_he: n.city_name_he,
+            lat: Number(n.lat),
+            lng: Number(n.lng),
+          });
+        }
+      } catch {
+        // fallback if migration 011 hasn't run yet
+      }
+
+      for (const n of BASELINE_ISRAEL_NEIGHBORHOODS) {
+        if (params.city_code !== undefined && n.cityCode !== params.city_code) {
+          continue;
+        }
+        const normNeigh = normalizeCityName(n.neighborhoodNameHe);
+        const normCity = normalizeCityName(n.cityNameHe);
+        const key = `${n.cityCode}:${normNeigh}`;
+        if (seenNeighborhoodKeys.has(key)) continue;
+        const allMatch = textTokens.every(
+          (t) => normNeigh.includes(t) || normCity.includes(t)
+        );
+        const anyInNeigh = textTokens.some((t) => normNeigh.includes(t));
+        if (allMatch && anyInNeigh) {
+          seenNeighborhoodKeys.add(key);
+          neighborhoodResults.push({
+            kind: 'neighborhood',
+            id: `neighborhood:${key}`,
+            label_he: `${n.neighborhoodNameHe}, ${n.cityNameHe}`,
+            sublabel_he: '',
+            city_code: n.cityCode,
+            city_name_he: n.cityNameHe,
+            lat: n.lat,
+            lng: n.lng,
+          });
         }
       }
     }
@@ -3136,6 +3353,28 @@ export class PostgresDaycareRepository implements DaycareRepository {
         );
         for (const s of streetsRes.rows) {
           const isExactAddress = Boolean(housePart);
+          const isNeighborhoodPrefixed =
+            !isExactAddress && /^(שכונת|שכ'|שכ׳|שכ)\s+/.test(s.street_name_he);
+          if (isNeighborhoodPrefixed) {
+            const cleanNeigh = s.street_name_he
+              .replace(/^(שכונת|שכ'|שכ׳|שכ)\s+/, '')
+              .trim();
+            const key = `${s.city_code}:${normalizeCityName(cleanNeigh)}`;
+            if (!seenNeighborhoodKeys.has(key) && cleanNeigh.length >= 2) {
+              seenNeighborhoodKeys.add(key);
+              neighborhoodResults.push({
+                kind: 'neighborhood',
+                id: `neighborhood:${key}`,
+                label_he: `${cleanNeigh}, ${s.city_name_he}`,
+                sublabel_he: '',
+                city_code: Number(s.city_code),
+                city_name_he: s.city_name_he,
+                lat: Number(s.lat),
+                lng: Number(s.lng),
+              });
+            }
+            continue;
+          }
           streetResults.push({
             kind: isExactAddress ? 'address' : 'street',
             id: `${isExactAddress ? 'address' : 'street'}:${s.city_code}:${s.street_code}:${housePart}`,
@@ -3295,35 +3534,42 @@ export class PostgresDaycareRepository implements DaycareRepository {
     // שילוב מאוזן: סמלים מדויקים / כתובות ויישובים / מסגרות לפי שם
     const combined =
       symbolResults.length > 0
-        ? [...symbolResults, ...daycareResults, ...streetResults, ...citiesResults]
+        ? [...symbolResults, ...daycareResults, ...streetResults, ...neighborhoodResults, ...citiesResults]
         : housePart
-          ? [...streetResults, ...citiesResults, ...daycareResults]
-          : [...citiesResults, ...streetResults, ...daycareResults];
+          ? [...streetResults, ...citiesResults, ...neighborhoodResults, ...daycareResults]
+          : [...citiesResults, ...neighborhoodResults, ...streetResults, ...daycareResults];
     return combined.slice(0, limit);
   }
 
   async geocodeFreeAddress(params: {
     q: string;
     city_code?: number;
+    kind?: 'city' | 'neighborhood' | 'street' | 'address';
   }): Promise<{
     label_he: string;
     lat: number;
     lng: number;
+    bbox?: [[number, number], [number, number]] | null;
+    geojson?: Record<string, unknown> | null;
     provider: 'cache' | 'nominatim' | 'city_fallback';
   } | null> {
     const q = params.q.trim();
     if (q.length < 2) return null;
 
-    const cacheKey = `free:${params.city_code || 0}:${normalizeStreetName(q).toLowerCase()}`;
+    const effectiveKind: 'city' | 'neighborhood' | 'street' | 'address' | 'auto' =
+      params.kind ?? (/\d/.test(q) ? 'address' : 'auto');
+    const cacheKey = `geo3:${effectiveKind}:${params.city_code || 0}:${normalizeStreetName(q).toLowerCase()}`;
 
-    // 1. בדיקת מטמון DB מהירה (0ms)
+    // 1. בדיקת מטמון DB מהירה (0ms) כולל סוג הישות, תיבת גבולות וגיאומטריה
     try {
       const cached = await this.roPool.query<{
         lat: number | null;
         lng: number | null;
+        bbox: [[number, number], [number, number]] | null;
+        geojson: Record<string, unknown> | null;
         found: boolean;
       }>(
-        `SELECT lat, lng, found FROM public.geocode_cache WHERE address_key = $1 LIMIT 1`,
+        `SELECT lat, lng, bbox, geojson, found FROM public.geocode_cache WHERE address_key = $1 LIMIT 1`,
         [cacheKey]
       );
       if (
@@ -3336,18 +3582,25 @@ export class PostgresDaycareRepository implements DaycareRepository {
           label_he: q,
           lat: Number(cached.rows[0].lat),
           lng: Number(cached.rows[0].lng),
+          bbox: effectiveKind === 'address' ? null : cached.rows[0].bbox ?? null,
+          geojson:
+            effectiveKind === 'address' ? null : cached.rows[0].geojson ?? null,
           provider: 'cache',
         };
       }
     } catch {
-      // ignore cache read failure
+      // fallback if migration 010/011 hasn't run yet or cache unavailable
     }
 
-    // 2. פנייה מבוקרת ל-Nominatim (עבור בחירת/שליחת כתובת מפורשת של המשתמש) + שמירה במטמון
+    // 2. פנייה מבוקרת ל-Nominatim מותאמת לסוג הישות (עיר / שכונה / רחוב / כתובת מדויקת)
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=il&accept-language=he&q=${encodeURIComponent(`${q}, ישראל`)}`;
+      const wantGeometry = effectiveKind !== 'address';
+      const geoParam = wantGeometry
+        ? '&polygon_geojson=1&polygon_threshold=0.0003'
+        : '';
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=il&accept-language=he${geoParam}&q=${encodeURIComponent(`${q}, ישראל`)}`;
       const res = await fetch(url, {
         signal: controller.signal,
         headers: {
@@ -3362,28 +3615,187 @@ export class PostgresDaycareRepository implements DaycareRepository {
         const rows = (await res.json()) as Array<{
           lat?: string;
           lon?: string;
+          category?: string;
+          type?: string;
           display_name?: string;
+          boundingbox?: [string, string, string, string];
+          geojson?: { type?: string; coordinates?: unknown };
         }>;
-        if (rows.length > 0 && rows[0].lat && rows[0].lon) {
-          const lat = Number(rows[0].lat);
-          const lng = Number(rows[0].lon);
-          if (lat >= 29.4 && lat <= 33.4 && lng >= 34.2 && lng <= 35.9) {
-            try {
-              await this.writePool.query(
-                `INSERT INTO public.geocode_cache (address_key, city_code, query_text, lat, lng, provider, found, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, 'nominatim', TRUE, NOW())
-                 ON CONFLICT (address_key) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, found = TRUE, updated_at = NOW()`,
-                [cacheKey, params.city_code || null, q, lat, lng]
-              );
-            } catch {
-              // cache write is best-effort
+        const validRows = rows.filter((r) => {
+          if (!r.lat || !r.lon) return false;
+          const latN = Number(r.lat);
+          const lngN = Number(r.lon);
+          return latN >= 29.4 && latN <= 33.4 && lngN >= 34.2 && lngN <= 35.9;
+        });
+
+        let chosen = validRows[0];
+        if (effectiveKind === 'neighborhood') {
+          const nonHighway = validRows.filter(
+            (r) =>
+              r.category !== 'highway' &&
+              r.geojson?.type !== 'LineString' &&
+              r.geojson?.type !== 'MultiLineString'
+          );
+          const neighPoly = nonHighway.find((r) => {
+            const gt = r.geojson?.type;
+            if (gt !== 'Polygon' && gt !== 'MultiPolygon') return false;
+            if (!Array.isArray(r.boundingbox) || r.boundingbox.length !== 4) {
+              return true;
             }
-            return { label_he: q, lat, lng, provider: 'nominatim' };
+            const latSpan =
+              Math.abs(Number(r.boundingbox[1]) - Number(r.boundingbox[0]));
+            const lonSpan =
+              Math.abs(Number(r.boundingbox[3]) - Number(r.boundingbox[2]));
+            return latSpan <= 0.075 && lonSpan <= 0.075;
+          });
+          const neighPlace = nonHighway.find((r) =>
+            ['suburb', 'neighbourhood', 'quarter', 'residential', 'borough'].includes(
+              String(r.type || '')
+            )
+          );
+          chosen = neighPoly ?? neighPlace ?? nonHighway[0];
+        } else if (effectiveKind === 'street') {
+          const lineRow = validRows.find(
+            (r) =>
+              r.geojson?.type === 'LineString' ||
+              r.geojson?.type === 'MultiLineString' ||
+              r.category === 'highway'
+          );
+          chosen = lineRow ?? validRows[0];
+        } else if (effectiveKind === 'city') {
+          const cityPoly = validRows.find(
+            (r) =>
+              (r.geojson?.type === 'Polygon' ||
+                r.geojson?.type === 'MultiPolygon') &&
+              r.category !== 'highway'
+          );
+          chosen = cityPoly ?? validRows[0];
+        } else if (effectiveKind === 'auto') {
+          const richRow = validRows.find(
+            (r) =>
+              r.geojson?.type &&
+              r.geojson.type !== 'Point' &&
+              r.geojson.type !== 'MultiPoint'
+          );
+          chosen = richRow ?? validRows[0];
+        }
+
+        if (chosen && chosen.lat && chosen.lon) {
+          const lat = Number(chosen.lat);
+          const lng = Number(chosen.lon);
+          let bbox: [[number, number], [number, number]] | null = null;
+          if (
+            effectiveKind !== 'address' &&
+            Array.isArray(chosen.boundingbox) &&
+            chosen.boundingbox.length === 4
+          ) {
+            const s = Number(chosen.boundingbox[0]);
+            const n = Number(chosen.boundingbox[1]);
+            const w = Number(chosen.boundingbox[2]);
+            const e = Number(chosen.boundingbox[3]);
+            if (
+              Number.isFinite(s) &&
+              Number.isFinite(n) &&
+              Number.isFinite(w) &&
+              Number.isFinite(e) &&
+              n > s &&
+              e > w
+            ) {
+              if (
+                effectiveKind === 'neighborhood' &&
+                n - s < 0.002 &&
+                e - w < 0.002
+              ) {
+                bbox = [
+                  [lat - 0.007, lng - 0.007],
+                  [lat + 0.007, lng + 0.007],
+                ];
+              } else {
+                bbox = [
+                  [s, w],
+                  [n, e],
+                ];
+              }
+            }
           }
+
+          let geojson: Record<string, unknown> | null = null;
+          const gt = chosen.geojson?.type;
+          if (effectiveKind === 'city') {
+            if (gt === 'Polygon' || gt === 'MultiPolygon') {
+              geojson = chosen.geojson as Record<string, unknown>;
+            }
+          } else if (effectiveKind === 'neighborhood') {
+            if (
+              (gt === 'Polygon' || gt === 'MultiPolygon') &&
+              bbox &&
+              bbox[1][0] - bbox[0][0] <= 0.075 &&
+              bbox[1][1] - bbox[0][1] <= 0.075
+            ) {
+              geojson = chosen.geojson as Record<string, unknown>;
+            }
+          } else if (effectiveKind === 'street') {
+            if (gt === 'LineString' || gt === 'MultiLineString') {
+              geojson = chosen.geojson as Record<string, unknown>;
+            }
+          } else if (effectiveKind === 'auto') {
+            if (gt && gt !== 'Point' && gt !== 'MultiPoint') {
+              geojson = chosen.geojson as Record<string, unknown>;
+            }
+          }
+
+          try {
+            await this.writePool.query(
+              `INSERT INTO public.geocode_cache (address_key, city_code, query_text, lat, lng, bbox, geojson, location_kind, provider, found, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7::JSONB, $8, 'nominatim', TRUE, NOW())
+               ON CONFLICT (address_key) DO UPDATE
+                 SET lat = EXCLUDED.lat,
+                     lng = EXCLUDED.lng,
+                     bbox = EXCLUDED.bbox,
+                     geojson = EXCLUDED.geojson,
+                     location_kind = EXCLUDED.location_kind,
+                     found = TRUE,
+                     updated_at = NOW()`,
+              [
+                cacheKey,
+                params.city_code || null,
+                q,
+                lat,
+                lng,
+                bbox ? JSON.stringify(bbox) : null,
+                geojson ? JSON.stringify(geojson) : null,
+                effectiveKind,
+              ]
+            );
+          } catch {
+            // cache write is best-effort
+          }
+          return { label_he: q, lat, lng, bbox, geojson, provider: 'nominatim' };
         }
       }
     } catch {
-      // fallback to city centroid below
+      // fallback to neighborhood / city centroid below
+    }
+
+    if (effectiveKind === 'neighborhood') {
+      const baseNeigh = BASELINE_ISRAEL_NEIGHBORHOODS.find(
+        (n) =>
+          (!params.city_code || n.cityCode === params.city_code) &&
+          q.includes(n.neighborhoodNameHe)
+      );
+      if (baseNeigh) {
+        return {
+          label_he: q,
+          lat: baseNeigh.lat,
+          lng: baseNeigh.lng,
+          bbox: [
+            [baseNeigh.lat - 0.0075, baseNeigh.lng - 0.0075],
+            [baseNeigh.lat + 0.0075, baseNeigh.lng + 0.0075],
+          ],
+          geojson: null,
+          provider: 'city_fallback',
+        };
+      }
     }
 
     // 3. גיבוי מסנטרואיד היישוב
@@ -3658,7 +4070,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
   }
 
   async getAdminOverviewStats(): Promise<AdminOverviewStats> {
-    const [daycaresRes, reportsRes, feedbackRes, correctionsRes] =
+    const [daycaresRes, reportsRes, feedbackRes, correctionsRes, etlBenchRes] =
       await Promise.all([
         this.roPool.query<{ cnt: string; latest: string | null }>(
           `SELECT COUNT(*)::TEXT AS cnt, MAX(official_last_checked_at)::TEXT AS latest FROM public.daycares WHERE is_official_source = TRUE AND is_active_in_registry = TRUE`
@@ -3672,7 +4084,24 @@ export class PostgresDaycareRepository implements DaycareRepository {
         this.writePool.query<{ cnt: string }>(
           `SELECT COUNT(*)::TEXT AS cnt FROM app_private.correction_requests WHERE status = 'pending'`
         ),
+        this.writePool
+          .query<{ bench: BenchmarkVerificationReport | null }>(
+            `SELECT summary->'benchmarkVerification' AS bench
+             FROM app_private.etl_sync_runs
+             WHERE summary ? 'benchmarkVerification'
+             ORDER BY finished_at DESC NULLS LAST, started_at DESC
+             LIMIT 1`
+          )
+          .catch(() => ({ rows: [] as { bench: BenchmarkVerificationReport | null }[] })),
       ]);
+
+    const liveFreshness = checkBenchmarkFreshness();
+    const lastEtlBench = etlBenchRes.rows[0]?.bench ?? null;
+    // אם הבדיקה המקומית זיהתה חריגת שנה קריטית, מציגים אותה; אחרת מציגים את תוצאת ה-ETL האחרונה (כולל gov.il) אם קיימת
+    const benchmarkStatus =
+      liveFreshness.needs_attention || !lastEtlBench
+        ? liveFreshness
+        : lastEtlBench;
 
     return {
       active_daycares_count: Number(daycaresRes.rows[0]?.cnt ?? 0),
@@ -3680,6 +4109,7 @@ export class PostgresDaycareRepository implements DaycareRepository {
       active_parent_reports_count: Number(reportsRes.rows[0]?.cnt ?? 0),
       open_feedback_count: Number(feedbackRes.rows[0]?.cnt ?? 0),
       open_corrections_count: Number(correctionsRes.rows[0]?.cnt ?? 0),
+      benchmark_status: benchmarkStatus,
     };
   }
 

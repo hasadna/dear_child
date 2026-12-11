@@ -345,9 +345,19 @@ export async function registerPublicRoutes(
       };
     }
 
+    const rawKind = typeof q.kind === 'string' ? q.kind.trim() : '';
+    const validKind =
+      rawKind === 'city' ||
+      rawKind === 'neighborhood' ||
+      rawKind === 'street' ||
+      rawKind === 'address'
+        ? rawKind
+        : undefined;
+
     const result = await repo.geocodeFreeAddress({
       q: term,
       city_code: cityCode,
+      kind: validKind,
     });
 
     if (!result) {

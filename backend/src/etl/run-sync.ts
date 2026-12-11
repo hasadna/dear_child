@@ -8,6 +8,8 @@ import {
   syncAllIsraelCitiesFromDataGov,
   syncAllIsraelStreetsFromDataGov,
 } from '../db/seed-dictionaries.js';
+import { verifyOfficialBenchmarksLive } from './benchmark-verifier.js';
+import { reconcileCentroidCoordinatesFromKnownStreets } from './location-reconciler.js';
 import { parseCsvRecords } from './csv-utils.js';
 import {
   checkDropSafetyThreshold,
@@ -616,6 +618,42 @@ async function main() {
       );
     }
 
+    // פיזור מוסדות שנתקעו על צנטרואיד עיר לרחובות/בתים ממופים + סימון is_location_approximated מדויק (0 בקשות רשת)
+    try {
+      const reconcileSummary = await reconcileCentroidCoordinatesFromKnownStreets(
+        client
+      );
+      sourceReport.locationReconcile = reconcileSummary;
+      console.log(
+        `[ETL][Locations] Reconciled coordinates: exactHouse=${reconcileSummary.matchedExactHouse}, fromCache=${reconcileSummary.matchedFromGeocodeCache}, streetAvg=${reconcileSummary.matchedStreetAverage}, markedApprox=${reconcileSummary.markedCentroidApproximated}`
+      );
+    } catch (err) {
+      console.warn(
+        '[ETL][Locations] Failed reconciling centroid coordinates:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+
+    // אימות אוטומטי של תעריפי מעון סמל המפוקחים (G-06) — Circuit Breaker, לא מפיל את ה-ETL
+    let benchmarkVerification = null;
+    try {
+      benchmarkVerification = await verifyOfficialBenchmarksLive();
+      if (benchmarkVerification.needs_attention) {
+        console.warn(
+          `[ETL][Benchmarks] Attention needed (${benchmarkVerification.status}): ${benchmarkVerification.message_he}`
+        );
+      } else {
+        console.log(
+          `[ETL][Benchmarks] OK (${benchmarkVerification.status}): ${benchmarkVerification.message_he}`
+        );
+      }
+    } catch (err) {
+      console.warn(
+        '[ETL][Benchmarks] Verification skipped due to error:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+
     const summary = {
       syncMode,
       durationMs: Date.now() - startedAt,
@@ -625,6 +663,7 @@ async function main() {
       upsertedSourceLinks: dbRes.upsertedSourceLinks,
       softDeactivated,
       tlvSeedInserted: seedInserted,
+      benchmarkVerification,
       sourceReport,
       errors,
     };

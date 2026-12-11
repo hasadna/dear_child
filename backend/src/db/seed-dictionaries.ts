@@ -108,7 +108,7 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     officialOrderRef: 'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ו',
     sourceUrl: 'https://www.gov.il/he/departments/ministry_of_labor',
   },
-  // תשפ"ז (2027) — מעונות סמל וצהרוני ניצנים
+  // תשפ"ז (2027) — מעונות סמל (תעריף מלא דרגה 12 במלכ"ר, מאומת מול gov.il) וצהרוני ניצנים
   {
     schoolYear: 2027,
     schoolYearLabel: 'תשפ"ז (2026–2027)',
@@ -116,9 +116,10 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '0_1',
     socioClusterMin: 1,
     socioClusterMax: 10,
-    monthlyMaxPriceNis: 3355,
-    officialOrderRef: 'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_labor',
+    monthlyMaxPriceNis: 3701,
+    officialOrderRef:
+      'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז — מלכ"ר דרגה 12',
+    sourceUrl: 'https://daycareeligibilitysimulator.labor.gov.il/',
   },
   {
     schoolYear: 2027,
@@ -127,9 +128,10 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '1_2',
     socioClusterMin: 1,
     socioClusterMax: 10,
-    monthlyMaxPriceNis: 2515,
-    officialOrderRef: 'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_labor',
+    monthlyMaxPriceNis: 2866,
+    officialOrderRef:
+      'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז — מלכ"ר דרגה 12',
+    sourceUrl: 'https://daycareeligibilitysimulator.labor.gov.il/',
   },
   {
     schoolYear: 2027,
@@ -138,9 +140,10 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '2_3',
     socioClusterMin: 1,
     socioClusterMax: 10,
-    monthlyMaxPriceNis: 2515,
-    officialOrderRef: 'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_labor',
+    monthlyMaxPriceNis: 2511,
+    officialOrderRef:
+      'צו פיקוח על מחירי מצרכים ושירותים (שכר לימוד במעונות יום), תשפ"ז — מלכ"ר דרגה 12',
+    sourceUrl: 'https://daycareeligibilitysimulator.labor.gov.il/',
   },
   {
     schoolYear: 2027,
@@ -149,9 +152,11 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '3_6',
     socioClusterMin: 1,
     socioClusterMax: 3,
-    monthlyMaxPriceNis: 650,
-    officialOrderRef: 'מתווה ניצנים לצהרונים בגני ילדים (אשכולות 1–3), משרד החינוך תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_education',
+    monthlyMaxPriceNis: 130,
+    officialOrderRef:
+      'מתווה ניצנים לצהרונים בגני ילדים (אשכולות 1–3), משרד החינוך תשפ"ז',
+    sourceUrl:
+      'https://parents.education.gov.il/prhnet/gov-education/afterschool-program',
   },
   {
     schoolYear: 2027,
@@ -160,9 +165,11 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '3_6',
     socioClusterMin: 4,
     socioClusterMax: 5,
-    monthlyMaxPriceNis: 850,
-    officialOrderRef: 'מתווה ניצנים לצהרונים בגני ילדים (אשכולות 4–5), משרד החינוך תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_education',
+    monthlyMaxPriceNis: 350,
+    officialOrderRef:
+      'מתווה ניצנים לצהרונים בגני ילדים (אשכולות 4–5), משרד החינוך תשפ"ז',
+    sourceUrl:
+      'https://parents.education.gov.il/prhnet/gov-education/afterschool-program',
   },
   {
     schoolYear: 2027,
@@ -171,10 +178,235 @@ export const BASELINE_REGULATED_BENCHMARKS: RegulatedBenchmarkSeed[] = [
     ageGroup: '3_6',
     socioClusterMin: 6,
     socioClusterMax: 10,
-    monthlyMaxPriceNis: 1050,
-    officialOrderRef: 'מתווה ניצנים לצהרונים בגני ילדים (אשכולות 6–10), משרד החינוך תשפ"ז',
-    sourceUrl: 'https://www.gov.il/he/departments/ministry_of_education',
+    monthlyMaxPriceNis: 935,
+    officialOrderRef:
+      'תקרת פיקוח לצהרון עירוני בגני ילדים (אשכולות 6–10), משרד החינוך תשפ"ז',
+    sourceUrl:
+      'https://parents.education.gov.il/prhnet/gov-education/afterschool-program',
   },
+];
+
+export interface RegulatedBenchmarkInfoDto {
+  school_year: number;
+  school_year_label: string;
+  kind: 'symbol_regulated' | 'municipal_kindergarten' | 'private_reference';
+  title_he: string;
+  subtitle_he: string;
+  source_url: string;
+  source_label_he: string;
+  symbol_tiers?: {
+    age_group: '0_1' | '1_2' | '2_3';
+    label_he: string;
+    monthly_max_nis: number;
+  }[];
+  municipal_info?: {
+    morning_label_he: string;
+    tzaharon_label_he: string;
+    tzaharon_range_he: string;
+    socio_cluster: number | null;
+  };
+  private_gap?: {
+    matched_age_group: '0_1' | '1_2' | '2_3';
+    matched_age_label_he: string;
+    regulated_monthly_nis: number;
+    monthly_diff_nis: number;
+    annual_diff_nis: number;
+  } | null;
+}
+
+export function getSymbolBenchmarkPrice(
+  schoolYear: number,
+  ageGroup: '0_1' | '1_2' | '2_3' = '1_2'
+): number {
+  const exact = BASELINE_REGULATED_BENCHMARKS.find(
+    (b) =>
+      b.schoolYear === schoolYear &&
+      b.frameworkTrack === 'symbol_regulated' &&
+      b.ageGroup === ageGroup
+  );
+  if (exact) return exact.monthlyMaxPriceNis;
+  const fallbackLatest = [...BASELINE_REGULATED_BENCHMARKS]
+    .filter((b) => b.frameworkTrack === 'symbol_regulated' && b.ageGroup === ageGroup)
+    .sort((a, b) => b.schoolYear - a.schoolYear)[0];
+  return fallbackLatest?.monthlyMaxPriceNis ?? 2866;
+}
+
+export function buildDaycareRegulatedBenchmarkInfo(params: {
+  schoolYear: number;
+  isSubsidizedSymbol: boolean;
+  primaryTrack: string;
+  licensingRegime: string;
+  socioEconomicCluster: number | null;
+  targetAgeGroup?: string | null;
+  targetPriceNis?: number | null;
+}): RegulatedBenchmarkInfoDto | null {
+  const availableYears = Array.from(
+    new Set(
+      BASELINE_REGULATED_BENCHMARKS.filter(
+        (b) => b.frameworkTrack === 'symbol_regulated'
+      ).map((b) => b.schoolYear)
+    )
+  ).sort((a, b) => b - a);
+  const resolvedYear = availableYears.includes(params.schoolYear)
+    ? params.schoolYear
+    : availableYears[0] ?? 2027;
+  const yearLabel =
+    BASELINE_REGULATED_BENCHMARKS.find((b) => b.schoolYear === resolvedYear)
+      ?.schoolYearLabel ?? `תשפ"ז (2026–2027)`;
+
+  const laborUrl = 'https://daycareeligibilitysimulator.labor.gov.il/';
+  const moeUrl =
+    'https://parents.education.gov.il/gov-education/vacations-camps-leisure/nitzanim';
+
+  if (params.isSubsidizedSymbol || params.primaryTrack === 'symbol_regulated') {
+    const tiers: NonNullable<RegulatedBenchmarkInfoDto['symbol_tiers']> = [
+      {
+        age_group: '0_1',
+        label_he: 'תינוקות (עד 15 חוד׳)',
+        monthly_max_nis: getSymbolBenchmarkPrice(resolvedYear, '0_1'),
+      },
+      {
+        age_group: '1_2',
+        label_he: 'פעוטות (15–24 חוד׳)',
+        monthly_max_nis: getSymbolBenchmarkPrice(resolvedYear, '1_2'),
+      },
+      {
+        age_group: '2_3',
+        label_he: 'בוגרים (24–36 חוד׳)',
+        monthly_max_nis: getSymbolBenchmarkPrice(resolvedYear, '2_3'),
+      },
+    ];
+    return {
+      school_year: resolvedYear,
+      school_year_label: yearLabel,
+      kind: 'symbol_regulated',
+      title_he: `תעריף מפוקח רשמי (${yearLabel.split(' ')[0]}, לפני סבסוד)`,
+      subtitle_he: 'לזכאים נקבעת דרגת סבסוד.',
+      source_url: laborUrl,
+      source_label_he: 'שכר הלימוד והסימולטור',
+      symbol_tiers: tiers,
+    };
+  }
+
+  if (
+    params.licensingRegime === 'moe_3_6_official' ||
+    params.primaryTrack === 'municipal_tzaharon'
+  ) {
+    const cluster = params.socioEconomicCluster;
+    let tzaharonRangeHe = '50–935 ₪ לחודש';
+    let tzaharonLabelHe = 'צהרון עירוני / ניצנים';
+    if (cluster !== null && cluster >= 1 && cluster <= 3) {
+      tzaharonRangeHe = 'כ-50–130 ₪ לחודש';
+      tzaharonLabelHe = 'צהרון "ניצנים"';
+    } else if (cluster !== null && cluster >= 4 && cluster <= 5) {
+      tzaharonRangeHe = 'כ-150–350 ₪ לחודש';
+      tzaharonLabelHe = 'צהרון "ניצנים"';
+    } else if (cluster !== null && cluster >= 6 && cluster <= 10) {
+      tzaharonRangeHe = 'עד כ-935 ₪ לחודש';
+      tzaharonLabelHe = 'צהרון עירוני';
+    }
+    return {
+      school_year: resolvedYear,
+      school_year_label: yearLabel,
+      kind: 'municipal_kindergarten',
+      title_he: `תעריף רשמי לגן עירייה (${yearLabel.split(' ')[0]})`,
+      subtitle_he:
+        'המחיר בפועל עשוי לכלול תשלומי הורים מאושרים או תעריף צהרון עירוני.',
+      source_url: moeUrl,
+      source_label_he: 'מתווה ניצנים',
+      municipal_info: {
+        morning_label_he: 'בוקר (07:30–14:00): חינם',
+        tzaharon_label_he: tzaharonLabelHe,
+        tzaharon_range_he: tzaharonRangeHe,
+        socio_cluster: cluster,
+      },
+    };
+  }
+
+  // גן פרטי 0–3 — מחזירים השוואה מול תעריף מעון סמל רק אם קיים מחיר מדווח מהורים
+  if (params.targetPriceNis !== null && params.targetPriceNis !== undefined) {
+    const matchedAge: '0_1' | '1_2' | '2_3' =
+      params.targetAgeGroup === '0_1' ||
+      params.targetAgeGroup === '1_2' ||
+      params.targetAgeGroup === '2_3'
+        ? params.targetAgeGroup
+        : '1_2';
+    const ageLabelMap: Record<'0_1' | '1_2' | '2_3', string> = {
+      '0_1': 'תינוקות (0–1)',
+      '1_2': 'פעוטות (1–2)',
+      '2_3': 'בוגרים (2–3)',
+    };
+    const regMonthly = getSymbolBenchmarkPrice(resolvedYear, matchedAge);
+    const monthlyDiff = params.targetPriceNis - regMonthly;
+    return {
+      school_year: resolvedYear,
+      school_year_label: yearLabel,
+      kind: 'private_reference',
+      title_he: 'השוואה לתעריף מעון סמל מפוקח',
+      subtitle_he: `מול תעריף מלא (דרגה 12, מלכ"ר) לגילאי ${ageLabelMap[matchedAge]} בשנת ${yearLabel.split(' ')[0]}`,
+      source_url: laborUrl,
+      source_label_he: 'צו שכר לימוד במעונות יום — משרד העבודה',
+      private_gap: {
+        matched_age_group: matchedAge,
+        matched_age_label_he: ageLabelMap[matchedAge],
+        regulated_monthly_nis: regMonthly,
+        monthly_diff_nis: monthlyDiff,
+        annual_diff_nis: monthlyDiff * 12,
+      },
+    };
+  }
+
+  return null;
+}
+
+export interface NeighborhoodSeedRecord {
+  cityCode: number;
+  cityNameHe: string;
+  neighborhoodNameHe: string;
+  lat: number;
+  lng: number;
+}
+
+export const BASELINE_ISRAEL_NEIGHBORHOODS: NeighborhoodSeedRecord[] = [
+  // תל אביב - יפו
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'פלורנטין', lat: 32.0562, lng: 34.7695 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'רמת אביב', lat: 32.1132, lng: 34.7985 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'הצפון הישן', lat: 32.0895, lng: 34.7775 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'הצפון החדש', lat: 32.0885, lng: 34.7905 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'לב תל אביב', lat: 32.0715, lng: 34.7745 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'נווה צדק', lat: 32.0608, lng: 34.7652 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'יד אליהו', lat: 32.0598, lng: 34.8012 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'נחלת יצחק', lat: 32.0748, lng: 34.7995 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'בבלי', lat: 32.0955, lng: 34.7975 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'רמת החייל', lat: 32.1095, lng: 34.8385 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'צהלה', lat: 32.1215, lng: 34.8325 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'שפירא', lat: 32.0512, lng: 34.7775 },
+  { cityCode: 5000, cityNameHe: 'תל אביב - יפו', neighborhoodNameHe: 'כוכב הצפון', lat: 32.1035, lng: 34.7875 },
+  // נתניה
+  { cityCode: 7400, cityNameHe: 'נתניה', neighborhoodNameHe: 'קרית השרון', lat: 32.3025, lng: 34.8785 },
+  { cityCode: 7400, cityNameHe: 'נתניה', neighborhoodNameHe: 'עיר ימים', lat: 32.2805, lng: 34.8415 },
+  { cityCode: 7400, cityNameHe: 'נתניה', neighborhoodNameHe: 'אגמים', lat: 32.2885, lng: 34.8555 },
+  { cityCode: 7400, cityNameHe: 'נתניה', neighborhoodNameHe: 'רמת פולג', lat: 32.2735, lng: 34.8465 },
+  // ירושלים
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'רחביה', lat: 31.7745, lng: 35.2125 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'בקעה', lat: 31.7585, lng: 35.2195 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'קטמון', lat: 31.7615, lng: 35.2055 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'תלפיות', lat: 31.7485, lng: 35.2165 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'פסגת זאב', lat: 31.8255, lng: 35.2425 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'רמות', lat: 31.8125, lng: 35.1955 },
+  { cityCode: 3000, cityNameHe: 'ירושלים', neighborhoodNameHe: 'גילה', lat: 31.7325, lng: 35.1885 },
+  // חיפה
+  { cityCode: 4000, cityNameHe: 'חיפה', neighborhoodNameHe: 'נווה שאנן', lat: 32.7855, lng: 35.0165 },
+  { cityCode: 4000, cityNameHe: 'חיפה', neighborhoodNameHe: 'אחוזה', lat: 32.7845, lng: 34.9855 },
+  { cityCode: 4000, cityNameHe: 'חיפה', neighborhoodNameHe: 'הדר הכרמל', lat: 32.8085, lng: 34.9965 },
+  { cityCode: 4000, cityNameHe: 'חיפה', neighborhoodNameHe: 'קריית חיים', lat: 32.8255, lng: 35.0645 },
+  // פתח תקווה, ראשון לציון, באר שבע, רמת גן, רחובות
+  { cityCode: 7900, cityNameHe: 'פתח תקווה', neighborhoodNameHe: 'אם המושבות', lat: 32.1045, lng: 34.8785 },
+  { cityCode: 7900, cityNameHe: 'פתח תקווה', neighborhoodNameHe: 'כפר גנים', lat: 32.0765, lng: 34.8755 },
+  { cityCode: 8300, cityNameHe: 'ראשון לציון', neighborhoodNameHe: 'נחלת יהודה', lat: 31.9785, lng: 34.8125 },
+  { cityCode: 9000, cityNameHe: 'באר שבע', neighborhoodNameHe: 'רמות', lat: 31.2785, lng: 34.8085 },
+  { cityCode: 8600, cityNameHe: 'רמת גן', neighborhoodNameHe: 'מרום נווה', lat: 32.0695, lng: 34.8285 },
+  { cityCode: 8400, cityNameHe: 'רחובות', neighborhoodNameHe: 'רחובות ההולנדית', lat: 31.8945, lng: 34.7915 },
 ];
 
 export interface CitySeedRecord {
@@ -287,6 +519,24 @@ export async function seedBaselineDictionaries(
       ]
     );
     benchmarksInserted += res.rowCount || 0;
+  }
+
+  for (const n of BASELINE_ISRAEL_NEIGHBORHOODS) {
+    const norm = normalizeCityName(n.neighborhoodNameHe);
+    try {
+      await client.query(
+        `
+        INSERT INTO public.neighborhoods (
+          city_code, neighborhood_name_he, neighborhood_name_norm, geom_centroid
+        ) VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326))
+        ON CONFLICT (city_code, neighborhood_name_norm) DO UPDATE SET
+          geom_centroid = COALESCE(public.neighborhoods.geom_centroid, EXCLUDED.geom_centroid)
+        `,
+        [n.cityCode, n.neighborhoodNameHe, norm, n.lng, n.lat]
+      );
+    } catch {
+      // ignore if migration 011 hasn't run yet
+    }
   }
 
   return { citiesInserted, benchmarksInserted };

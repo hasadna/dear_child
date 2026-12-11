@@ -514,9 +514,9 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     });
     expect(compCall.statusCode).toBe(200);
     const comp = compCall.json().result.structuredContent.comparison;
-    expect(comp.regulated_monthly_nis).toBe(2515);
+    expect(comp.regulated_monthly_nis).toBe(2866);
     expect(comp.market_median_monthly_nis).toBe(5600);
-    expect(comp.annual_12m_gap_nis).toBe((5600 - 2515) * 12);
+    expect(comp.annual_12m_gap_nis).toBe((5600 - 2866) * 12);
 
     await app.close();
   });
@@ -980,5 +980,45 @@ describe('Dear Child REST API, Blind Upsert/Withdraw, CLI Moderation & MCP Serve
     } finally {
       fs.rmSync(tmpStaticDir, { recursive: true, force: true });
     }
+  });
+
+  it('distinguishes city, neighborhood, street, address, and daycare in /api/v1/autocomplete/locations', async () => {
+    const app = await buildServer({
+      config: loadConfig({ NODE_ENV: 'test' }),
+      repository: new InMemoryDaycareRepository({ seedDemoData: true }),
+    });
+
+    const nbRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/autocomplete/locations?q=${encodeURIComponent('קרית השרון')}`,
+    });
+    expect(nbRes.statusCode).toBe(200);
+    const nbItems = nbRes.json().suggestions as Array<{
+      kind: string;
+      label_he: string;
+    }>;
+    expect(
+      nbItems.some(
+        (it) => it.kind === 'neighborhood' && it.label_he.includes('קרית השרון')
+      )
+    ).toBe(true);
+
+    const streetRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/autocomplete/locations?q=${encodeURIComponent('ארלוזורוב')}`,
+    });
+    expect(streetRes.statusCode).toBe(200);
+    const streetItems = streetRes.json().suggestions as Array<{ kind: string }>;
+    expect(streetItems.some((it) => it.kind === 'street')).toBe(true);
+
+    const exactAddrRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/autocomplete/locations?q=${encodeURIComponent('ארלוזורוב 42')}`,
+    });
+    expect(exactAddrRes.statusCode).toBe(200);
+    const addrItems = exactAddrRes.json().suggestions as Array<{ kind: string }>;
+    expect(addrItems.some((it) => it.kind === 'address')).toBe(true);
+
+    await app.close();
   });
 });

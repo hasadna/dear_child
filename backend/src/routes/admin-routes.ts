@@ -7,6 +7,7 @@ import {
   SiteFeedbackCategory,
   SiteFeedbackStatus,
 } from '../db/daycare-repository.js';
+import { verifyOfficialBenchmarksLive } from '../etl/benchmark-verifier.js';
 import {
   AUTH_COOKIE_NAME,
   decryptAuthSessionCookie,
@@ -105,6 +106,13 @@ export async function registerAdminRoutes(
     if (!requireAdmin(req, reply)) return;
     const stats = await repo.getAdminOverviewStats();
     return { stats };
+  });
+
+  // אימות חי של תעריפי מעון סמל מול gov.il בלחיצת כפתור ממסך הניהול (G-06)
+  app.post('/api/v1/admin/verify-benchmarks', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const report = await verifyOfficialBenchmarksLive();
+    return { report };
   });
 
   // רשימת משובים אנונימיים
