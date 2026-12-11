@@ -63,43 +63,6 @@ spec:
               envFrom:
                 - secretRef:
                     name: dear-child-secrets
----
-# ==============================================================================
-# 6. Job חד-פעמי (PostSync) להשלמת קואורדינטות מדויקות מכתובות הרחוב ושמירה לצמיתות ב-geocode_cache
-#    נמחק מהמניפסט לאחר סיום הריצה בקלאסטר.
-# ==============================================================================
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: dear-child-geocode-backfill-once
-  namespace: dear-child
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 7200
-  template:
-    spec:
-      restartPolicy: OnFailure
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-      containers:
-        - name: geocode-backfill
-          image: ghcr.io/hasadna/dear_child:latest
-          imagePullPolicy: Always
-          command: ["node", "dist/etl/run-geocode-backfill.js"]
-          envFrom:
-            - secretRef:
-                name: dear-child-secrets
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
               resources:
                 requests:
                   cpu: "200m"
@@ -143,43 +106,6 @@ spec:
               envFrom:
                 - secretRef:
                     name: dear-child-secrets
----
-# ==============================================================================
-# 6. Job חד-פעמי (PostSync) להשלמת קואורדינטות מדויקות מכתובות הרחוב ושמירה לצמיתות ב-geocode_cache
-#    נמחק מהמניפסט לאחר סיום הריצה בקלאסטר.
-# ==============================================================================
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: dear-child-geocode-backfill-once
-  namespace: dear-child
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 7200
-  template:
-    spec:
-      restartPolicy: OnFailure
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-      containers:
-        - name: geocode-backfill
-          image: ghcr.io/hasadna/dear_child:latest
-          imagePullPolicy: Always
-          command: ["node", "dist/etl/run-geocode-backfill.js"]
-          envFrom:
-            - secretRef:
-                name: dear-child-secrets
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
               resources:
                 requests:
                   cpu: "250m"
@@ -220,43 +146,6 @@ spec:
               envFrom:
                 - secretRef:
                     name: dear-child-secrets
----
-# ==============================================================================
-# 6. Job חד-פעמי (PostSync) להשלמת קואורדינטות מדויקות מכתובות הרחוב ושמירה לצמיתות ב-geocode_cache
-#    נמחק מהמניפסט לאחר סיום הריצה בקלאסטר.
-# ==============================================================================
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: dear-child-geocode-backfill-once
-  namespace: dear-child
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 7200
-  template:
-    spec:
-      restartPolicy: OnFailure
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-      containers:
-        - name: geocode-backfill
-          image: ghcr.io/hasadna/dear_child:latest
-          imagePullPolicy: Always
-          command: ["node", "dist/etl/run-geocode-backfill.js"]
-          envFrom:
-            - secretRef:
-                name: dear-child-secrets
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
               resources:
                 requests:
                   cpu: "100m"
@@ -303,40 +192,3 @@ spec:
               envFrom:
                 - secretRef:
                     name: dear-child-secrets
----
-# ==============================================================================
-# 6. Job חד-פעמי (PostSync) להשלמת קואורדינטות מדויקות מכתובות הרחוב ושמירה לצמיתות ב-geocode_cache
-#    נמחק מהמניפסט לאחר סיום הריצה בקלאסטר.
-# ==============================================================================
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: dear-child-geocode-backfill-once
-  namespace: dear-child
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 7200
-  template:
-    spec:
-      restartPolicy: OnFailure
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-      containers:
-        - name: geocode-backfill
-          image: ghcr.io/hasadna/dear_child:latest
-          imagePullPolicy: Always
-          command: ["node", "dist/etl/run-geocode-backfill.js"]
-          envFrom:
-            - secretRef:
-                name: dear-child-secrets
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
