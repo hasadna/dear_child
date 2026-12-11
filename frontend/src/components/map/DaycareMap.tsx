@@ -947,37 +947,40 @@ export const DaycareMap: React.FC<DaycareMapProps> = ({
               clusterIndex.getClusterExpansionZoom(clusterId),
               18
             );
-            const leaves = clusterIndex.getLeaves(clusterId, 500);
-            let minLat = Infinity;
-            let maxLat = -Infinity;
-            let minLon = Infinity;
-            let maxLon = -Infinity;
-            const leafDaycares: DaycareDetailDto[] = [];
-            for (const leaf of leaves) {
-              const [lLon, lLat] = leaf.geometry.coordinates;
-              if (lLat < minLat) minLat = lLat;
-              if (lLat > maxLat) maxLat = lLat;
-              if (lLon < minLon) minLon = lLon;
-              if (lLon > maxLon) maxLon = lLon;
-              const ids = Array.isArray(leaf.properties.daycareIds)
-                ? leaf.properties.daycareIds
-                : [];
-              for (const id of ids) {
-                const dc = itemById.get(id);
-                if (dc) leafDaycares.push(dc);
+            // רק באשכול קטן או בזום מקסימלי שולפים את כל העלים (ללא מגבלת 500) כדי לבדוק חפיפה / לפתוח חלונית מסגרות
+            if (zoom >= 18 || pointCount <= 500) {
+              const leaves = clusterIndex.getLeaves(clusterId, Infinity);
+              let minLat = Infinity;
+              let maxLat = -Infinity;
+              let minLon = Infinity;
+              let maxLon = -Infinity;
+              const leafDaycares: DaycareDetailDto[] = [];
+              for (const leaf of leaves) {
+                const [lLon, lLat] = leaf.geometry.coordinates;
+                if (lLat < minLat) minLat = lLat;
+                if (lLat > maxLat) maxLat = lLat;
+                if (lLon < minLon) minLon = lLon;
+                if (lLon > maxLon) maxLon = lLon;
+                const ids = Array.isArray(leaf.properties.daycareIds)
+                  ? leaf.properties.daycareIds
+                  : [];
+                for (const id of ids) {
+                  const dc = itemById.get(id);
+                  if (dc) leafDaycares.push(dc);
+                }
               }
-            }
-            const isTinySpread =
-              leafDaycares.length >= 2 &&
-              maxLat - minLat < 0.00027 &&
-              maxLon - minLon < 0.00032;
+              const isTinySpread =
+                leafDaycares.length >= 2 &&
+                maxLat - minLat < 0.00027 &&
+                maxLon - minLon < 0.00032;
 
-            if (isTinySpread || (zoom >= 18 && leafDaycares.length >= 2)) {
-              leafDaycares.sort((a, b) =>
-                a.name.localeCompare(b.name, 'he', { numeric: true })
-              );
-              setColocatedGroup(leafDaycares);
-              return;
+              if (isTinySpread || (zoom >= 18 && leafDaycares.length >= 2)) {
+                leafDaycares.sort((a, b) =>
+                  a.name.localeCompare(b.name, 'he', { numeric: true })
+                );
+                setColocatedGroup(leafDaycares);
+                return;
+              }
             }
 
             map.flyTo([lat, lon], Math.max(expansionZoom, zoom + 1), {

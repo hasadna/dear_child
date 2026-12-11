@@ -5994,12 +5994,14 @@ bdi {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  /* מרווח תחתון קבוע מעל בורר התצוגות הצף (.mobile-floating-view-toggle) כך שהחלונית לעולם לא תתנגש בו */
+  padding: 12px 12px calc(62px + env(safe-area-inset-bottom, 0px)) 12px;
+  box-sizing: border-box;
 }
 
 .colocated-picker-card {
   width: min(360px, 100%);
-  max-height: min(320px, calc(100% - 16px));
+  max-height: min(440px, 100%);
   background-color: var(--color-white);
   border-radius: 14px;
   border: 1px solid var(--color-gray-1);
@@ -6143,11 +6145,17 @@ bdi {
 
 @media (max-width: 767px) {
   .colocated-picker-backdrop {
+    /* מרווח תחתון קבוע מעל בורר התצוגות הצף במובייל */
+    padding: 10px 8px calc(56px + env(safe-area-inset-bottom, 0px)) 8px;
+  }
+
+  .split-view-grid.mobile-mode-split .colocated-picker-backdrop {
+    /* בתצוגה משולבת במובייל בורר התצוגות נמצא מתחת לרשימה, לא מעל המפה */
     padding: 8px;
   }
 
   .colocated-picker-card {
-    max-height: calc(100% - 10px);
+    max-height: 100%;
   }
 
   .colocated-picker-header {
