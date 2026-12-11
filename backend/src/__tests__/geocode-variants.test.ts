@@ -13,6 +13,7 @@ import {
   VARIANT_PROVIDER_HOUSE,
   VARIANT_PROVIDER_STREET,
 } from '../etl/geocode-variants-runner.js';
+import { reconcileCentroidCoordinatesFromKnownStreets } from '../etl/location-reconciler.js';
 
 describe('geocode query variants (normalizer)', () => {
   it('cleans house numbers with apartment / entrance / letter suffixes', () => {
@@ -295,5 +296,31 @@ describe('geocodeWithVariantsCached', () => {
     expect(res.liveLookups).toBeGreaterThan(1);
     expect(sleeps.length).toBe(res.liveLookups - 1);
     expect(sleeps.every((ms) => ms === 1150)).toBe(true);
+  });
+});
+
+describe('reconcileCentroidCoordinatesFromKnownStreets', () => {
+  it('resets extreme (>20km) government outliers first with trusted-city majority guard', async () => {
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    const counts = [14, 3, 2, 5, 1];
+    let idx = 0;
+    const mockClient = {
+      query: async (sql: string, params: unknown[] = []) => {
+        calls.push({ sql, params });
+        return { rows: [], rowCount: counts[idx++] ?? 0 };
+      },
+    };
+
+    const summary = await reconcileCentroidCoordinatesFromKnownStreets(mockClient as never);
+    expect(summary).toEqual({
+      resetExtremeOutliers: 14,
+      matchedExactHouse: 3,
+      matchedFromGeocodeCache: 2,
+      matchedStreetAverage: 5,
+      markedCentroidApproximated: 1,
+    });
+    expect(calls[0].sql).toContain('trusted_cities');
+    expect(calls[0].sql).toContain('ST_DistanceSphere');
+    expect(calls[0].params).toEqual([20]);
   });
 });

@@ -1,6 +1,7 @@
 import pg from 'pg';
 
 export interface LocationReconcileSummary {
+  resetExtremeOutliers: number;
   matchedExactHouse: number;
   matchedFromGeocodeCache: number;
   matchedStreetAverage: number;
@@ -78,14 +79,46 @@ export async function rejectOutOfCityGeocodes(
 
 /**
  * שלב טיוב קואורדינטות פנימי (0 בקשות רשת, רץ בתוך שניות בסוף ה-ETL או ידנית):
+ * 0) מחזיר למרכז היישוב (is_location_approximated = TRUE) חריגות קיצוניות (>20 ק״מ ממרכז היישוב),
+ *    כולל קואורדינטות שגויות מהמאגרים הממשלתיים (כגון גנים מהגליל שהגיעו עם נ.צ. באילת),
+ *    ורק ביישובים שבהם למרכז היישוב יש רוב תומך (>=2 מוסדות ולפחות 50% בתוך 20 ק״מ).
  * 1) מעתיק קואורדינטות מדויקות ממוסדות שכבר מופו באותו city_code + street + house_number.
  * 2) משלים כתובות מתוך public.geocode_cache הקיים (כתובות שפוענחו בעבר).
  * 3) מפזר מוסדות שנתקעו על צנטרואיד עיר (כגון mol_daycare) למרכז הרחוב האמיתי שלהם מתוך גנים ממופים באותו רחוב.
  * 4) מסמן במפורש is_location_approximated = TRUE לכל מוסד שנותר על צנטרואיד העיר.
  */
 export async function reconcileCentroidCoordinatesFromKnownStreets(
-  client: Pick<pg.Client, 'query'>
+  client: Pick<pg.Client, 'query'>,
+  extremeOutlierMaxKm = 20
 ): Promise<LocationReconcileSummary> {
+  // 0. איפוס חריגות קיצוניות (>20 ק״מ ממרכז היישוב), כולל שגיאות שמגיעות ישירות מהמאגרים הממשלתיים
+  const outlierRes = await client.query(
+    `
+    WITH trusted_cities AS (
+      SELECT c.city_code, c.geom_centroid
+      FROM public.cities c
+      JOIN public.daycares d
+        ON d.city_code = c.city_code
+       AND d.is_active_in_registry = TRUE
+       AND d.geom IS NOT NULL
+      WHERE c.geom_centroid IS NOT NULL
+      GROUP BY c.city_code, c.geom_centroid
+      HAVING COUNT(*) FILTER (WHERE ST_DistanceSphere(d.geom, c.geom_centroid) <= $1 * 1000) >= 2
+         AND COUNT(*) FILTER (WHERE ST_DistanceSphere(d.geom, c.geom_centroid) <= $1 * 1000)
+             >= COUNT(*) FILTER (WHERE ST_DistanceSphere(d.geom, c.geom_centroid) > $1 * 1000)
+    )
+    UPDATE public.daycares d
+    SET geom = tc.geom_centroid,
+        is_location_approximated = TRUE,
+        updated_at = CURRENT_DATE
+    FROM trusted_cities tc
+    WHERE d.city_code = tc.city_code
+      AND d.geom IS NOT NULL
+      AND ST_DistanceSphere(d.geom, tc.geom_centroid) > $1 * 1000
+    `,
+    [extremeOutlierMaxKm]
+  );
+
   // 1. התאמה מדויקת לפי עיר + רחוב + מספר בית מתוך מוסדות ממופים שאינם על צנטרואיד העיר
   const exactRes = await client.query(`
     WITH known_houses AS (
@@ -222,6 +255,7 @@ export async function reconcileCentroidCoordinatesFromKnownStreets(
   `);
 
   return {
+    resetExtremeOutliers: outlierRes.rowCount || 0,
     matchedExactHouse: exactRes.rowCount || 0,
     matchedFromGeocodeCache: cacheRes.rowCount || 0,
     matchedStreetAverage: streetRes.rowCount || 0,
