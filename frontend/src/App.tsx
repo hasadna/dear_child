@@ -4,6 +4,7 @@ import { ActiveFilters, FiltersBar } from './components/shell/FiltersBar';
 import { HomeLandingView } from './components/shell/HomeLandingView';
 import { DaycareListTable } from './components/shell/DaycareListTable';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
+import { hasOpenModalInStack } from './components/shell/useModalDismiss';
 import { OnboardingModal } from './components/shell/OnboardingModal';
 import { ParentGuideModal } from './components/shell/ParentGuideModal';
 import { TermsAndPrivacyModal } from './components/shell/TermsAndPrivacyModal';
@@ -467,9 +468,59 @@ const DearChildWorkspace: React.FC = () => {
     [savedIds, allDaycares]
   );
 
-  // סנכרון URL קל עם Debounce לשיתוף חיפושים ופילטרים
+  // סנכרון היסטוריית הדפדפן (Back במובייל ובלפטופ מחזיר לדף הנחיתה במקום לצאת מהאתר או לחזור ל-URL ישן)
+  const prevHomeLandingRef = useRef<boolean>(isHomeLanding);
+  const resetToHomeRef = useRef<(opts?: { fromPopState?: boolean }) => void>(
+    () => {}
+  );
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (isHomeLanding) {
+      try {
+        window.history.replaceState(
+          { ...(window.history.state || {}), __yhView: 'home' },
+          '',
+          window.location.pathname
+        );
+      } catch {
+        // ignore
+      }
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      if (hasOpenModalInStack()) return;
+      if (ev.state?.__yhView === 'home') {
+        resetToHomeRef.current({ fromPopState: true });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      prevHomeLandingRef.current = isHomeLanding;
+      return;
+    }
+    const wasHome = prevHomeLandingRef.current;
+    prevHomeLandingRef.current = isHomeLanding;
+    if (wasHome && !isHomeLanding && window.history.state?.__yhView !== 'workspace') {
+      try {
+        window.history.pushState(
+          { ...(window.history.state || {}), __yhView: 'workspace' },
+          '',
+          window.location.pathname
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }, [isHomeLanding]);
+
+  // סנכרון URL קל עם Debounce לשיתוף חיפושים ופילטרים (רק כשנמצאים בתצוגת המפה/רשימה ולא בדף הנחיתה)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isHomeLanding) return;
     const timer = setTimeout(() => {
       const qs = serializeWorkspaceUrlParams({
         filters,
@@ -485,11 +536,16 @@ const DearChildWorkspace: React.FC = () => {
         : window.location.pathname;
       const currentUrl = `${window.location.pathname}${window.location.search}`;
       if (nextUrl !== currentUrl) {
-        window.history.replaceState(window.history.state, '', nextUrl);
+        window.history.replaceState(
+          { ...(window.history.state || {}), __yhView: 'workspace' },
+          '',
+          nextUrl
+        );
       }
     }, 350);
     return () => clearTimeout(timer);
   }, [
+    isHomeLanding,
     filters,
     sortMode,
     savedOnly,
@@ -864,8 +920,8 @@ const DearChildWorkspace: React.FC = () => {
     handleClearAddressPin();
   };
 
-  // לחיצה על הלוגו "ילדי היקר": חזרה מלאה למסך הפתיחה (מבט ארצי, ללא פילטרים/שמורים/מודאלים פתוחים)
-  const handleResetToHome = () => {
+  // לחיצה על הלוגו "ילדי היקר" או Back מדף המפה: חזרה מלאה למסך הבית הנקי
+  const handleResetToHome = (opts?: { fromPopState?: boolean }) => {
     setFilters({
       searchTerm: '',
       ageGroups: [],
@@ -906,14 +962,15 @@ const DearChildWorkspace: React.FC = () => {
         [33.34, 35.89],
       ],
     });
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !opts?.fromPopState) {
       window.history.replaceState(
-        window.history.state,
+        { __yhView: 'home' },
         '',
         window.location.pathname
       );
     }
   };
+  resetToHomeRef.current = handleResetToHome;
 
   const handleAddressRadiusChange = (nextRadiusMeters: number) => {
     setAddressRadiusMeters(nextRadiusMeters);

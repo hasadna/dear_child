@@ -10,6 +10,10 @@ let nextModalId = 1;
 const openModalStack: ModalStackEntry[] = [];
 let globalListenersAttached = false;
 
+export function hasOpenModalInStack(): boolean {
+  return openModalStack.length > 0;
+}
+
 function handleGlobalKeyDown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return;
   const top = openModalStack[openModalStack.length - 1];
