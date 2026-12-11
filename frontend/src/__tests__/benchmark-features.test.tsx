@@ -303,10 +303,8 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
     fireEvent.click(favBtn);
     expect(onToggleSave).toHaveBeenCalledWith('a');
 
-    // Sort selector changes sort mode
-    fireEvent.change(screen.getByLabelText('מיון רשימת המסגרות'), {
-      target: { value: 'price_asc' },
-    });
+    // In-place column header sort button changes sort mode directly without dropdown
+    fireEvent.click(screen.getByRole('button', { name: 'מיון לפי מחיר חודשי' }));
     expect(onSortChange).toHaveBeenCalledWith('price_asc');
 
     // Zero-results smart recovery buttons (both Expand Radius & Show Unpriced are blue primary)
@@ -436,7 +434,7 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
     unmount();
   });
 
-  it('renders Saved chip, Compare trigger, Price Histogram, Radius m/km typing, Mobile Sort & Recent Searches/GPS in FiltersBar', () => {
+  it('renders Saved/Compare menu, Unified "חיפוש וסינון" modal, Price Histogram, Recent Searches & GPS in FiltersBar', () => {
     pushRecentSearch({
       kind: 'city',
       label_he: 'הרצליה',
@@ -449,8 +447,6 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
     const onOpenCompare = vi.fn();
     const onClearAllSaved = vi.fn();
     const onRequestGps = vi.fn();
-    const onRadiusChange = vi.fn();
-    const onSortChange = vi.fn();
     const onFiltersChange = vi.fn();
     const filters: ActiveFilters = {
       searchTerm: '',
@@ -463,13 +459,8 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
     render(
       <FiltersBar
         filters={filters}
-        colorMode="relative_price"
-        onColorModeChange={vi.fn()}
+        activeTargetLabel="דיזנגוף 50"
         onFiltersChange={onFiltersChange}
-        addressFilter={{ label: 'דיזנגוף 50', radiusMeters: 1000, nearbyCount: 12 }}
-        onAddressRadiusChange={onRadiusChange}
-        sortMode="distance_asc"
-        onSortModeChange={onSortChange}
         savedCount={3}
         savedOnly={false}
         onToggleSavedOnly={onToggleSavedOnly}
@@ -481,71 +472,51 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
       />
     );
 
-    // Mobile icon-only sort button opens the sort dropdown menu
-    const mobileSortBtn = screen.getByLabelText('מיון רשימת המסגרות במובייל');
-    fireEvent.click(mobileSortBtn);
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /מחיר: מהנמוך לגבוה/ }));
-    expect(onSortChange).toHaveBeenCalledWith('price_asc');
-
-    // Unified Saved/Compare/Clear-All dropdown
-    const savedTriggers = screen.getAllByRole('button', {
-      name: /תפריט מסגרות שמורות והשוואה \(3\)/,
+    // Unified Saved/Compare/Clear-All dropdown next to search capsule
+    const savedTrigger = screen.getByRole('button', {
+      name: /שמורים והשוואה \(3\)/,
     });
-    fireEvent.click(savedTriggers[0]);
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /הצגת השמורים בלבד/ }));
+    fireEvent.click(savedTrigger);
+    fireEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: /הצגת שמורים בלבד/ })
+    );
     expect(onToggleSavedOnly).toHaveBeenCalled();
 
-    fireEvent.click(savedTriggers[0]);
-    fireEvent.click(screen.getByRole('menuitem', { name: /השוואת מסגרות \(3\)/ }));
+    fireEvent.click(savedTrigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: /השוואת מסגרות/ }));
     expect(onOpenCompare).toHaveBeenCalled();
 
-    fireEvent.click(savedTriggers[0]);
+    fireEvent.click(savedTrigger);
     fireEvent.click(screen.getByRole('menuitem', { name: /ניקוי כל השמורים/ }));
     expect(onClearAllSaved).toHaveBeenCalled();
 
-    // Focus empty search input -> shows recent search with its real kind badge ('יישוב') & GPS without subtitle, and re-opens on second click!
-    const searchInput = screen.getByLabelText(
-      'חיפוש לפי עיר, רחוב או שם המסגרת'
+    // Clicking search capsule opens unified "חיפוש וסינון" modal with Recent Searches & GPS
+    fireEvent.click(
+      screen.getByRole('button', { name: /חיפוש פעיל: דיזנגוף 50/ })
     );
-    fireEvent.focus(searchInput);
+    expect(screen.getByRole('dialog', { name: 'חיפוש וסינון' })).toBeInTheDocument();
     expect(screen.getByText('הרצליה')).toBeInTheDocument();
-    expect(screen.queryByText(/מיון לפי מרחק מהמיקום/)).toBeNull();
-    fireEvent.mouseDown(screen.getByText(/גנים בסביבתי/));
-    expect(onRequestGps).toHaveBeenCalledTimes(1);
-
-    // Clicking the already-focused search input re-opens the dropdown cleanly without blur race!
-    fireEvent.click(searchInput);
-    expect(screen.getByText(/גנים בסביבתי/)).toBeInTheDocument();
-
-    // Radius dropdown: switching to meters and typing '5' does NOT jump to '50' mid-typing
-    fireEvent.click(screen.getByRole('button', { name: /רדיוס: 1 ק״מ/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'מטרים' }));
-    const radiusInput = screen.getByLabelText('ערך רדיוס') as HTMLInputElement;
-    expect(radiusInput.value).toBe('1000');
-    fireEvent.change(radiusInput, { target: { value: '5' } });
-    expect(radiusInput.value).toBe('5');
-    expect(onRadiusChange).not.toHaveBeenCalledWith(50);
-    fireEvent.change(radiusInput, { target: { value: '500' } });
-    expect(onRadiusChange).toHaveBeenCalledWith(500);
-
-    // Open Price dropdown -> shows SVG histogram, "הצג 42 מסגרות", and clearing max input doesn't snap to 0
-    fireEvent.click(screen.getByRole('button', { name: /^מחיר/ }));
+    expect(screen.getByText('עיר / יישוב')).toBeInTheDocument();
     expect(
       screen.getByLabelText('התפלגות מחירי המסגרות באזור')
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /הצג 42 מסגרות/ })
+      screen.getByRole('button', { name: /לתוצאות החיפוש \(42\)/ })
     ).toBeInTheDocument();
-    const maxPriceInput = screen.getByLabelText('מחיר מקסימום בשקלים') as HTMLInputElement;
-    fireEvent.change(maxPriceInput, { target: { value: '' } });
-    expect(maxPriceInput.value).toBe('');
+
+    const maxPriceInput = screen.getByLabelText(
+      'מחיר מקסימום בשקלים'
+    ) as HTMLInputElement;
     fireEvent.change(maxPriceInput, { target: { value: '8000' } });
     expect(onFiltersChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ priceMax: 8000 })
     );
+
+    fireEvent.click(screen.getByText(/גנים בסביבתי/));
+    expect(onRequestGps).toHaveBeenCalledTimes(1);
   });
 
-  it('renders clean Price Pills (no gray Mini-Dots), Visited state, GPS loading indicator, and Mobile Full-Map Peek Card in DaycareMap', () => {
+  it('renders Dot+Bubble pins (no quick-jump toolbar), GPS loading indicator, and gesture-first Peek Card on both mobile and desktop', () => {
     const manyItems = Array.from({ length: 110 }, (_, idx) =>
       buildItem({
         id: `m-${idx}`,
@@ -568,7 +539,7 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
         hoveredId={null}
         visitedIds={['m-1']}
         savedIds={['m-0']}
-        isMobileFullMap={true}
+        isMobileFullMap={false}
         isLocatingUser={true}
         colorMode="relative_price"
         cityMedianPriceNis={5400}
@@ -576,26 +547,135 @@ describe('Benchmark Improvements (Packages A, B, C & D)', () => {
         onRequestUserLocation={onRequestGps}
         onSelectDaycare={onSelect}
         onOpenFullProfile={onOpenFull}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
 
-    // Quick-jump toolbar STILL has exact 2 buttons (National + Tel Aviv)
-    const toolbar = screen.getByRole('toolbar', { name: 'ניווט מהיר במפה' });
-    expect(toolbar.querySelectorAll('button')).toHaveLength(2);
+    // Quick-jump toolbar removed completely
+    expect(screen.queryByRole('toolbar', { name: 'ניווט מהיר במפה' })).toBeNull();
 
-    // Separate floating GPS button shows loading state when locating
-    const gpsBtn = screen.getByRole('button', { name: /מאתר מיקום|התמקדות במיקום הנוכחי/ });
+    // Floating GPS button shows loading state when locating
+    const gpsBtn = screen.getByRole('button', {
+      name: /מאתר מיקום|התמקדות במיקום הנוכחי/,
+    });
     expect(gpsBtn).toHaveClass('locating');
 
-    // Mobile Full-Map Peek Card is shown for selectedId="m-0"
-    const peekCard = screen.getByRole('region', { name: /תצוגה מקדימה של מסגרת/ });
+    // Gesture-first Peek Card is shown on desktop & mobile without redundant X or "לכרטיס הגן המלא" buttons
+    const peekCard = screen.getByRole('region', {
+      name: /תצוגה מקדימה של מסגרת/,
+    });
     expect(peekCard).toHaveTextContent('גן 1');
-    fireEvent.click(
-      screen.getByRole('button', { name: /לכרטיס הגן המלא/ })
-    );
+    expect(screen.queryByRole('button', { name: /לכרטיס הגן המלא/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /סגירת תצוגה מקדימה/ })).toBeNull();
+
+    // Clicking the Peek Card itself opens the full daycare card!
+    fireEvent.click(peekCard);
     expect(onOpenFull).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'm-0' })
     );
+  });
+
+  it('DaycareProfileModal renders official regulated benchmark for symbol_regulated, municipal_kindergarten, and private_reference', () => {
+    const symbolDaycare: DaycareDetailDto = buildItem({
+      id: 'sym-1',
+      name: 'מעון ויצו דוגמה',
+      headline_price_nis: null,
+      display_mode: 'no_price',
+      is_subsidized: true,
+      regulated_benchmark: {
+        school_year: 2027,
+        school_year_label: 'תשפ"ז (2026–2027)',
+        kind: 'symbol_regulated',
+        title_he: 'תעריף מפוקח רשמי (תשפ"ז, לפני סבסוד)',
+        subtitle_he: 'תעריף מלא בצו במעון מלכ"ר (דרגה 12).',
+        source_url: 'https://www.gov.il/he/departments/guides/tuition-daycare',
+        source_label_he: 'טבלאות שכר הלימוד והסימולטור — משרד העבודה',
+        symbol_tiers: [
+          { age_group: '0_1', label_he: 'תינוקות (עד 15 חוד׳)', monthly_max_nis: 3701 },
+          { age_group: '1_2', label_he: 'פעוטות (15–24 חוד׳)', monthly_max_nis: 2866 },
+          { age_group: '2_3', label_he: 'בוגרים (24–36 חוד׳)', monthly_max_nis: 2511 },
+        ],
+      },
+    });
+
+    const { rerender } = render(
+      <DaycareProfileModal
+        daycare={symbolDaycare}
+        onClose={vi.fn()}
+        onOpenReportModal={vi.fn()}
+        onOpenCorrectionModal={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/תעריף מפוקח רשמי/)).toBeInTheDocument();
+    expect(screen.getByText('₪3,701')).toBeInTheDocument();
+    expect(screen.getByText('₪2,866')).toBeInTheDocument();
+    expect(screen.getByText('₪2,511')).toBeInTheDocument();
+
+    const municipalDaycare: DaycareDetailDto = buildItem({
+      id: 'mun-1',
+      name: 'גן עירייה שקד',
+      headline_price_nis: null,
+      display_mode: 'no_price',
+      regulated_benchmark: {
+        school_year: 2027,
+        school_year_label: 'תשפ"ז (2026–2027)',
+        kind: 'municipal_kindergarten',
+        title_he: 'תעריף רשמי לגן עירייה (תשפ"ז)',
+        subtitle_he: 'המחיר בפועל עשוי לכלול תשלומי הורים מאושרים.',
+        source_url: 'https://parents.education.gov.il/prhnet/gov-education/afterschool-program',
+        source_label_he: 'מתווה ניצנים ותשלומי הורים — משרד החינוך',
+        municipal_info: {
+          morning_label_he: 'בוקר (07:30–14:00): חינם (חוק חינוך חינם מגיל 3)',
+          tzaharon_label_he: 'צהרון עירוני (אשכול 8)',
+          tzaharon_range_he: 'עד כ-935 ₪ לחודש (תקרת פיקוח, ללא סבסוד ניצנים)',
+          socio_cluster: 8,
+        },
+      },
+    });
+
+    rerender(
+      <DaycareProfileModal
+        daycare={municipalDaycare}
+        onClose={vi.fn()}
+        onOpenReportModal={vi.fn()}
+        onOpenCorrectionModal={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/בוקר \(07:30–14:00\): חינם/)).toBeInTheDocument();
+    expect(screen.getByText(/עד כ-935 ₪ לחודש/)).toBeInTheDocument();
+
+    const privateDaycare: DaycareDetailDto = buildItem({
+      id: 'priv-1',
+      name: 'גן פרטי חמוד',
+      headline_price_nis: 4866,
+      display_mode: 'single',
+      regulated_benchmark: {
+        school_year: 2027,
+        school_year_label: 'תשפ"ז (2026–2027)',
+        kind: 'private_reference',
+        title_he: 'השוואה לתעריף מעון סמל מפוקח',
+        subtitle_he: 'מול תעריף מלא (דרגה 12, מלכ"ר)',
+        source_url: 'https://www.gov.il/he/departments/guides/tuition-daycare',
+        source_label_he: 'צו שכר לימוד במעונות יום — משרד העבודה',
+        private_gap: {
+          matched_age_group: '1_2',
+          matched_age_label_he: 'פעוטות (1–2)',
+          regulated_monthly_nis: 2866,
+          monthly_diff_nis: 2000,
+          annual_diff_nis: 24000,
+        },
+      },
+    });
+
+    rerender(
+      <DaycareProfileModal
+        daycare={privateDaycare}
+        onClose={vi.fn()}
+        onOpenReportModal={vi.fn()}
+        onOpenCorrectionModal={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/פער מול מעון סמל מפוקח/)).toBeInTheDocument();
+    expect(screen.getByText('+₪2,000')).toBeInTheDocument();
+    expect(screen.getByText('+₪24,000')).toBeInTheDocument();
   });
 });

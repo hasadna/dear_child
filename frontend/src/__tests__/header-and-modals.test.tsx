@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AppHeader } from '../components/shell/AppHeader';
+import { HomeLandingView } from '../components/shell/HomeLandingView';
 import { ErrorBoundary } from '../components/shell/ErrorBoundary';
 import { OnboardingModal } from '../components/shell/OnboardingModal';
 import { ParentGuideModal } from '../components/shell/ParentGuideModal';
@@ -33,7 +34,7 @@ describe('AppHeader, Slide-Down Menu Drawer & Info Modals', () => {
     expect(onResetToHome).toHaveBeenCalledTimes(1);
 
     // Prominent CTA in header
-    const ctaBtn = screen.getByRole('button', { name: /הוספת מחיר גן/ });
+    const ctaBtn = screen.getByRole('button', { name: /דיווח מחיר/ });
     expect(ctaBtn).toBeInTheDocument();
     fireEvent.click(ctaBtn);
     expect(onOpenReport).toHaveBeenCalledTimes(1);
@@ -184,5 +185,52 @@ describe('AppHeader, Slide-Down Menu Drawer & Info Modals', () => {
     expect(screen.getByText(/אופס! אירעה תקלה זמנית בתצוגה/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /רענון המערכת/ })).toBeInTheDocument();
     consoleSpy.mockRestore();
+  });
+
+  it('renders clean HomeLandingView with search trigger, quick city jumps, GPS, and direct map entry', () => {
+    const onOpenSearch = vi.fn();
+    const onOpenFilters = vi.fn();
+    const onRequestGps = vi.fn();
+    const onSelectQuickLocation = vi.fn();
+    const onEnterMap = vi.fn();
+    const onOpenReport = vi.fn();
+
+    render(
+      <HomeLandingView
+        totalDaycaresCount={37270}
+        isLoadingDaycares={false}
+        isLocatingUser={false}
+        onOpenSearchModal={onOpenSearch}
+        onOpenFiltersModal={onOpenFilters}
+        onRequestUserLocation={onRequestGps}
+        onSelectQuickLocation={onSelectQuickLocation}
+        onEnterMapDirectly={onEnterMap}
+        onOpenReportModal={onOpenReport}
+      />
+    );
+
+    expect(screen.getByText('מצאו גן או מעון יום')).toBeInTheDocument();
+    expect(screen.getByText(/37,270 מסגרות במאגר/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /חיפוש כתובת, רחוב, שכונה, עיר, שם גן או סמל מוסד/,
+      })
+    );
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'פתיחת סינון מסגרות' }));
+    expect(onOpenFilters).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /גנים בסביבתי/ }));
+    expect(onRequestGps).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /מפה/ }));
+    expect(onEnterMap).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /נתניה/ }));
+    expect(onSelectQuickLocation).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'city', city_code: 7400 })
+    );
   });
 });

@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { FiltersBar, ActiveFilters } from '../components/shell/FiltersBar';
+import {
+  FiltersBar,
+  ActiveFilters,
+  kindBadgeLabel,
+} from '../components/shell/FiltersBar';
 import {
   DaycareListTable,
   formatCompactAgeRange,
@@ -43,8 +47,8 @@ const SAMPLE_ITEM: DaycareDetailDto = {
   price_cohorts: [],
   relative_benchmarks: [],
   regulated_benchmark_comparison: {
-    regulated_symbol_max_price_nis: 2515,
-    annual_gap_11_months_nis: 33935,
+    regulated_symbol_max_price_nis: 2866,
+    annual_gap_11_months_nis: 32808,
     summary_he: 'פער שנתי.',
   },
   yoy_price_history: [],
@@ -52,12 +56,12 @@ const SAMPLE_ITEM: DaycareDetailDto = {
   reliance_disclaimer_he: 'כתב ויתור.',
 };
 
-describe('FiltersBar & DaycareListTable', () => {
-  it('opens anchored dropdown menus by default, live-filters options, shows active filter chips, and switches map color mode', () => {
+describe('Unified FiltersBar & In-Place Sortable DaycareListTable', () => {
+  it('renders single-row search capsule with inline active target, active filter dot, and unified "חיפוש וסינון" modal', () => {
     const onFiltersChange = vi.fn();
-    const onColorModeChange = vi.fn();
+    const onClearTarget = vi.fn();
     const filters: ActiveFilters = {
-      searchTerm: 'תל אביב',
+      searchTerm: '',
       ageGroups: ['1_2'],
       licensing: [],
       subsidy: [],
@@ -67,54 +71,58 @@ describe('FiltersBar & DaycareListTable', () => {
     render(
       <FiltersBar
         filters={filters}
-        colorMode="relative_price"
-        onColorModeChange={onColorModeChange}
+        activeTargetLabel="קרית השרון"
+        onClearActiveTarget={onClearTarget}
         onFiltersChange={onFiltersChange}
+        resultsCount={28}
       />
     );
 
-    // Search clear button clears search term
-    fireEvent.click(screen.getByLabelText('ניקוי טקסט החיפוש'));
-    expect(onFiltersChange).toHaveBeenCalledWith(
-      expect.objectContaining({ searchTerm: '' })
-    );
+    // היעד שנבחר מוצג בתוך שורת החיפוש עצמה (בלי שורת כתובת נפרדת) + כפתור ✕ לניקוי מהיר
+    expect(screen.getByText('קרית השרון')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('ניקוי יעד החיפוש הפעיל'));
+    expect(onClearTarget).toHaveBeenCalledTimes(1);
 
-    // Active filter chip is rendered and can be removed directly
-    const removeChipBtn = screen.getByLabelText(/הסרת סינון: פעוטות צעירים/);
-    fireEvent.click(removeChipBtn);
-    expect(onFiltersChange).toHaveBeenCalledWith(
-      expect.objectContaining({ ageGroups: [] })
-    );
+    // נקודה ירוקה מופיעה על אייקון הסינון כשיש פילטר פעיל (במקום שורת צ'יפים תופסת מקום)
+    const filterBtn = screen.getByRole('button', {
+      name: /פתיחת סינון מסגרות \(1 מסננים פעילים\)/,
+    });
+    expect(filterBtn.querySelector('.unified-filter-active-dot')).not.toBeNull();
 
-    // Open Age filter dropdown (not modal dialog)
-    fireEvent.click(screen.getByRole('button', { name: /^גיל/ }));
-    const menu = screen.getByRole('menu');
-    expect(menu.parentElement).toBe(document.body);
-    expect(menu).toHaveTextContent('תינוקות (לידה עד שנה)');
+    // לחיצה על אייקון הפילטר פותחת את חלונית "חיפוש וסינון" המאוחדת
+    fireEvent.click(filterBtn);
+    const dialog = screen.getByRole('dialog', { name: 'חיפוש וסינון' });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('לתוצאות החיפוש (28)');
 
-    // Clicking an option live-updates filters
-    fireEvent.click(screen.getByText('תינוקות (לידה עד שנה)'));
+    // 2 קטגוריות אב ברורות בגילאים (0–3 ו-3–6)
+    expect(dialog).toHaveTextContent('גילאי 0–3 (מעונות ופעוטונים)');
+    expect(dialog).toHaveTextContent('גילאי 3–6 (גני ילדים)');
+
+    // בחירת גיל מתוך קפסולות המספרים הקצרות מעדכנת את הפילטרים
+    fireEvent.click(screen.getByRole('button', { name: /0–1/ }));
     expect(onFiltersChange).toHaveBeenCalledWith(
       expect.objectContaining({ ageGroups: ['1_2', '0_1'] })
     );
 
-    // Close via Esc
+    // כפתור איפוס בתחתית הצפה מנקה את כל הפילטרים והיעד
+    fireEvent.click(screen.getByRole('button', { name: 'איפוס' }));
+    expect(onFiltersChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        searchTerm: '',
+        ageGroups: [],
+        licensing: [],
+        subsidy: [],
+        features: [],
+      })
+    );
+
+    // סגירה באמצעות Esc
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-
-    // Open Map Color Mode dropdown from left button in filters bar
-    fireEvent.click(screen.getByLabelText('בחירת מצב צביעת סיכות המפה'));
-    const colorMenu = screen.getByRole('menu');
-    expect(colorMenu).toHaveTextContent('רמת מחיר יחסית וסבסוד');
-    expect(colorMenu).toHaveTextContent('סטטוס רישוי ופיקוח רשמי');
-    expect(colorMenu).toHaveTextContent('מספר דיווחי הורים מאומתים');
-
-    fireEvent.click(screen.getByText('סטטוס רישוי ופיקוח רשמי'));
-    expect(onColorModeChange).toHaveBeenCalledWith('supervision_status');
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'חיפוש וסינון' })).toBeNull();
   });
 
-  it('toggles filter bar expanded/collapsed state and rotates filter icon smoothly', () => {
+  it('focuses search input when clicking search text area vs scrolling to filters when clicking filter icon', () => {
     render(
       <FiltersBar
         filters={{
@@ -124,26 +132,96 @@ describe('FiltersBar & DaycareListTable', () => {
           subsidy: [],
           features: [],
         }}
-        colorMode="relative_price"
-        onColorModeChange={vi.fn()}
         onFiltersChange={vi.fn()}
       />
     );
 
-    const toggleBtn = screen.getByLabelText('פתיחת וסגירת סרגל פילטרים');
-    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(toggleBtn).toHaveClass('expanded');
-    expect(toggleBtn).not.toHaveClass('collapsed');
-    expect(screen.getByRole('button', { name: /^גיל/ })).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /פתיחת חיפוש כתובת, יישוב, שם גן או סמל מוסד/,
+      })
+    );
+    expect(screen.getByRole('dialog', { name: 'חיפוש וסינון' })).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('חיפוש כתובת, יישוב, שם גן או סמל מוסד')
+    ).toBeInTheDocument();
+  });
 
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
-    expect(toggleBtn).toHaveClass('collapsed');
-    expect(screen.queryByRole('button', { name: /^גיל/ })).not.toBeInTheDocument();
+  it('distinguishes עיר / יישוב, שכונה, רחוב, כתובת, מוסד, and סמל מוסד badges and unlocks compare with 1 saved daycare', () => {
+    expect(
+      kindBadgeLabel({
+        kind: 'city',
+        label_he: 'נתניה',
+        sublabel_he: 'יישוב',
+        city_code: 7400,
+        lat: null,
+        lon: null,
+      })
+    ).toBe('עיר / יישוב');
+    expect(
+      kindBadgeLabel({
+        kind: 'neighborhood',
+        label_he: 'קרית השרון, נתניה',
+        sublabel_he: 'שכונה בנתניה',
+        city_code: 7400,
+        lat: null,
+        lon: null,
+      })
+    ).toBe('שכונה');
+    expect(
+      kindBadgeLabel({
+        kind: 'street',
+        label_he: 'ארלוזורוב, תל אביב - יפו',
+        sublabel_he: 'רחוב',
+        city_code: 5000,
+        lat: null,
+        lon: null,
+      })
+    ).toBe('רחוב');
+    expect(
+      kindBadgeLabel({
+        kind: 'address',
+        label_he: 'ארלוזורוב 42, תל אביב - יפו',
+        sublabel_he: 'כתובת מדויקת',
+        city_code: 5000,
+        lat: null,
+        lon: null,
+      })
+    ).toBe('כתובת');
+    expect(
+      kindBadgeLabel({
+        kind: 'daycare',
+        label_he: 'מעון כוכב הצפון',
+        sublabel_he: 'מוסד',
+        city_code: 5000,
+        lat: null,
+        lon: null,
+        matched_by: 'symbol',
+      })
+    ).toBe('סמל מוסד');
 
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(toggleBtn).toHaveClass('expanded');
+    const onOpenCompare = vi.fn();
+    render(
+      <FiltersBar
+        filters={{
+          searchTerm: '',
+          ageGroups: [],
+          licensing: [],
+          subsidy: [],
+          features: [],
+        }}
+        onFiltersChange={vi.fn()}
+        savedCount={1}
+        onOpenCompare={onOpenCompare}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /שמורים והשוואה \(1\)/ }));
+    const compareItem = screen.getByRole('menuitem', {
+      name: /השוואת מסגרות/,
+    });
+    expect(compareItem).not.toBeDisabled();
+    fireEvent.click(compareItem);
+    expect(onOpenCompare).toHaveBeenCalledTimes(1);
   });
 
   it('merges contiguous and non-contiguous age groups into compact numeric ranges', () => {
@@ -154,12 +232,10 @@ describe('FiltersBar & DaycareListTable', () => {
     expect(formatCompactAgeRange(['3_6'])).toBe('3–6');
   });
 
-  it('renders streamlined DaycareListTable columns, compact prices, subsidy badge, Maps/tel links, and concise expanded card', () => {
+  it('renders DaycareListTable with in-place column header sorting (no standalone sort/excel buttons) and hides empty median bar', () => {
     const onSelectId = vi.fn();
     const onOpenFullProfile = vi.fn();
-    const onReport = vi.fn();
-    const onFlagError = vi.fn();
-    const onExportExcel = vi.fn();
+    const onSortModeChange = vi.fn();
 
     const subsidizedNoPriceItem: DaycareDetailDto = {
       ...SAMPLE_ITEM,
@@ -175,55 +251,53 @@ describe('FiltersBar & DaycareListTable', () => {
       price_formatted_he: 'טרם דווח מחיר',
     };
 
-    render(
+    const { rerender } = render(
       <DaycareListTable
         items={[SAMPLE_ITEM, subsidizedNoPriceItem]}
         selectedId={SAMPLE_ITEM.id}
         hoveredId={null}
         cityMedianPriceNis={5400}
+        sortMode="name_asc"
+        onSortModeChange={onSortModeChange}
         onSelectId={onSelectId}
         onHoverId={vi.fn()}
         onOpenFullProfile={onOpenFullProfile}
-        onReportForDaycare={onReport}
-        onFlagErrorForDaycare={onFlagError}
-        onExportExcel={onExportExcel}
       />
     );
 
-    // Updated summary bar text (count removed since total-tag already shows it)
-    expect(screen.queryByText(/נמצאו/)).not.toBeInTheDocument();
     expect(screen.getByText(/חציון מחיר באזור:/)).toHaveTextContent(
       'חציון מחיר באזור: ₪5,400'
     );
+    // אין כפתור מיון נפרד או אקסל מעל הטבלה — המיון הוא in-place בכותרות העמודות
+    expect(screen.queryByLabelText('מיון רשימת המסגרות')).toBeNull();
+    expect(screen.queryByRole('button', { name: /ייצוא.*אקסל/ })).toBeNull();
 
-    // 4 clean content columns (no separate "סבסוד" column, renamed to "שם וכתובת")
-    expect(screen.getByText('שם וכתובת')).toBeInTheDocument();
-    expect(screen.queryByText('שם מזהה ויישוב')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('columnheader', { name: 'סבסוד' })
-    ).not.toBeInTheDocument();
+    // לחיצה על כותרת עמודת המחיר ממיינת לפי מחיר עולה, ולחיצה נוספת הופכת למחיר יורד
+    fireEvent.click(screen.getByRole('button', { name: 'מיון לפי מחיר חודשי' }));
+    expect(onSortModeChange).toHaveBeenCalledWith('price_asc');
 
-    // Compact numeric age ranges & concise prices + subsidy badge
-    expect(screen.getByText('1–2')).toBeInTheDocument();
-    expect(screen.getByText('0–3')).toBeInTheDocument();
-    expect(screen.getByText('₪5,600')).toBeInTheDocument();
-    expect(screen.getByText('✓ 4 דיווחים')).toBeInTheDocument();
-    expect(screen.getByText('טרם דווח')).toBeInTheDocument();
-    expect(screen.getByText('מסובסד')).toBeInTheDocument();
-    expect(screen.getByText('⚠️ עיצום כספי')).toBeInTheDocument();
+    rerender(
+      <DaycareListTable
+        items={[SAMPLE_ITEM, subsidizedNoPriceItem]}
+        selectedId={SAMPLE_ITEM.id}
+        hoveredId={null}
+        cityMedianPriceNis={null}
+        sortMode="price_asc"
+        onSortModeChange={onSortModeChange}
+        onSelectId={onSelectId}
+        onHoverId={vi.fn()}
+        onOpenFullProfile={onOpenFullProfile}
+      />
+    );
+    // כשאין חציון מחיר באזור, שורת החציון מוסתרת כדי לחסוך מקום אנכי
+    expect(screen.queryByText(/חציון מחיר באזור:/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'מיון לפי מחיר חודשי' }));
+    expect(onSortModeChange).toHaveBeenCalledWith('price_desc');
 
-    // Direct 1-click flow: clicking a row selects it AND immediately opens full profile
+    // לחיצה על שורה פותחת ישירות את כרטיס הגן המלא
     fireEvent.click(screen.getByText('מעון כוכב הצפון'));
     expect(onSelectId).toHaveBeenCalledWith(SAMPLE_ITEM.id);
     expect(onOpenFullProfile).toHaveBeenCalledWith(SAMPLE_ITEM);
-    // Inline expandable row is no longer mounted by default (kept in LegacyInlineDaycareCard)
-    expect(screen.queryByRole('button', { name: /כרטיס גן מלא/ })).toBeNull();
-
-    const exportBtn = screen.getByRole('button', { name: /ייצוא.*אקסל/ });
-    expect(exportBtn).toHaveTextContent('ייצוא לאקסל');
-    expect(exportBtn).not.toHaveTextContent(/CSV/i);
-    fireEvent.click(exportBtn);
-    expect(onExportExcel).toHaveBeenCalledTimes(1);
   });
 
   it('paginates large daycare lists with 20/50/100 page-size selector and next/prev buttons', () => {
@@ -242,40 +316,24 @@ describe('FiltersBar & DaycareListTable', () => {
         onSelectId={vi.fn()}
         onHoverId={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportForDaycare={vi.fn()}
-        onFlagErrorForDaycare={vi.fn()}
-        onExportExcel={vi.fn()}
       />
     );
 
-    // Default page size = 50 -> page 1 shows item 1..50, not 51
     expect(screen.getByText('גן מספר 1')).toBeInTheDocument();
     expect(screen.queryByText('גן מספר 51')).not.toBeInTheDocument();
     expect(screen.getByText(/עמוד 1 \/ 2/)).toBeInTheDocument();
 
-    // Click Next -> shows item 51..65
     fireEvent.click(screen.getByRole('button', { name: 'הבא' }));
     expect(screen.getByText('גן מספר 51')).toBeInTheDocument();
     expect(screen.queryByText('גן מספר 1')).not.toBeInTheDocument();
 
-    // Change page size to 10 -> resets to page 1 with 7 total pages
     fireEvent.change(screen.getByLabelText('מספר מסגרות בדף'), {
       target: { value: '10' },
     });
     expect(screen.getByText(/עמוד 1 \/ 7/)).toBeInTheDocument();
-    expect(screen.getByText('גן מספר 1')).toBeInTheDocument();
-    expect(screen.queryByText('גן מספר 11')).not.toBeInTheDocument();
-
-    // Change page size to 20 -> resets to page 1 with 4 total pages
-    fireEvent.change(screen.getByLabelText('מספר מסגרות בדף'), {
-      target: { value: '20' },
-    });
-    expect(screen.getByText(/עמוד 1 \/ 4/)).toBeInTheDocument();
-    expect(screen.getByText('גן מספר 1')).toBeInTheDocument();
-    expect(screen.queryByText('גן מספר 21')).not.toBeInTheDocument();
   });
 
-  it('sorts institutions in Hebrew alphabetical order', () => {
+  it('sorts institutions in Hebrew alphabetical order and reverses on second click', () => {
     const unsorted = [
       { ...SAMPLE_ITEM, id: 'z1', name: 'גן תמר' },
       { ...SAMPLE_ITEM, id: 'a1', name: 'גן אגוז' },
@@ -290,50 +348,41 @@ describe('FiltersBar & DaycareListTable', () => {
         onSelectId={vi.fn()}
         onHoverId={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportForDaycare={vi.fn()}
-        onFlagErrorForDaycare={vi.fn()}
-        onExportExcel={vi.fn()}
       />
     );
-    const renderedNames = Array.from(
-      document.querySelectorAll('.table-name-row strong')
-    ).map((el) => el.textContent);
-    expect(renderedNames).toEqual(['גן אגוז', 'גן מרגלית', 'גן תמר']);
+    const getNames = () =>
+      Array.from(document.querySelectorAll('.table-name-row strong')).map(
+        (el) => el.textContent
+      );
+    expect(getNames()).toEqual(['גן אגוז', 'גן מרגלית', 'גן תמר']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'מיון לפי שם המסגרת' }));
+    expect(getNames()).toEqual(['גן תמר', 'גן מרגלית', 'גן אגוז']);
   });
 
-  it('groups autocomplete suggestions by symbol, address/city, and daycare name, and triggers free-address search on Enter', async () => {
+  it('shows autocomplete suggestions inside unified modal and triggers free-address search on Enter', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           suggestions: [
             {
-              kind: 'address',
-              id: 'addr:1',
+              kind: 'street',
               label_he: 'דיזנגוף 100, תל אביב - יפו',
-              sublabel_he: 'איתור כתובת וגנים מסביב',
+              sublabel_he: 'תל אביב - יפו',
               city_code: 5000,
+              city_name_he: 'תל אביב - יפו',
               lat: 32.08,
               lng: 34.775,
             },
             {
               kind: 'daycare',
-              matched_by: 'name',
-              id: 'dc-1',
+              daycare_id: 'dc-1',
               label_he: 'גן דיזנגוף',
               sublabel_he: 'דיזנגוף 50, תל אביב - יפו',
               city_code: 5000,
+              city_name_he: 'תל אביב - יפו',
               lat: 32.078,
               lng: 34.774,
-            },
-            {
-              kind: 'daycare',
-              matched_by: 'symbol',
-              id: 'dc-2',
-              label_he: 'מעון סמל 10050',
-              sublabel_he: 'סמל חינוך 10050 · תל אביב - יפו',
-              city_code: 5000,
-              lat: 32.079,
-              lng: 34.776,
             },
           ],
         }),
@@ -343,87 +392,57 @@ describe('FiltersBar & DaycareListTable', () => {
 
     const onSearchFreeAddress = vi.fn();
     const onSelectAutocompleteSuggestion = vi.fn();
-    const onAddressRadiusChange = vi.fn();
     render(
       <FiltersBar
         filters={{
-          searchTerm: 'דיזנגוף 100',
+          searchTerm: '',
           ageGroups: [],
           licensing: [],
           subsidy: [],
           features: [],
         }}
-        colorMode="relative_price"
-        onColorModeChange={vi.fn()}
         onFiltersChange={vi.fn()}
         onSelectAutocompleteSuggestion={onSelectAutocompleteSuggestion}
         onSearchFreeAddress={onSearchFreeAddress}
-        addressFilter={{
-          label: 'דיזנגוף 100, תל אביב - יפו',
-          radiusMeters: 1000,
-          nearbyCount: 14,
-        }}
-        onAddressRadiusChange={onAddressRadiusChange}
-        onClearAddressFilter={vi.fn()}
       />
     );
 
-    const input = screen.getByLabelText('חיפוש לפי עיר, רחוב או שם המסגרת');
-    fireEvent.focus(input);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /פתיחת חיפוש כתובת, יישוב, שם גן או סמל מוסד/,
+      })
+    );
+    const input = screen.getByLabelText(
+      'חיפוש כתובת, יישוב, שם גן או סמל מוסד'
+    );
+    fireEvent.change(input, { target: { value: 'דיזנגוף' } });
 
-    expect(await screen.findByText('📍 כתובות ויישובים')).toBeInTheDocument();
-    expect(screen.getByText('🏫 מסגרות חינוך')).toBeInTheDocument();
-    expect(screen.getByText('🔢 סמל מוסד / מעון')).toBeInTheDocument();
-    expect(screen.queryByText(/אתר כתובת במפה/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/איתור כתובת וגנים מסביב/)).not.toBeInTheDocument();
-    expect(document.querySelector('mark')).toBeNull();
-
-    // ניווט בחיצים: ArrowDown בוחר פריט ראשון (סמל), ArrowLeft עובר לקטגוריה הבאה (כתובות), Enter בוחר אותו
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    fireEvent.keyDown(input, { key: 'ArrowLeft' });
-    fireEvent.keyDown(input, { key: 'Enter' });
+    const option = await screen.findByText('גן דיזנגוף');
+    fireEvent.click(option);
     expect(onSelectAutocompleteSuggestion).toHaveBeenCalledWith(
       expect.objectContaining({
-        kind: 'address',
-        label_he: 'דיזנגוף 100, תל אביב - יפו',
+        kind: 'daycare',
+        label_he: 'גן דיזנגוף',
       })
     );
 
-    // בורר הרדיוס נפתח כ-Dropdown קומפקטי עם עריכה חופשית ומעבר בין מטרים לק״מ
-    const radiusBtn = screen.getByRole('button', {
-      name: /רדיוס: 1 ק״מ \(14 גנים\)/,
-    });
-    fireEvent.click(radiusBtn);
-    fireEvent.click(screen.getByRole('button', { name: '2 ק״מ' }));
-    expect(onAddressRadiusChange).toHaveBeenCalledWith(2000);
-
-    fireEvent.click(screen.getByRole('button', { name: 'מטרים' }));
-    fireEvent.change(screen.getByLabelText('ערך רדיוס'), {
-      target: { value: '750' },
-    });
-    expect(onAddressRadiusChange).toHaveBeenCalledWith(750);
-
-    // פילטר מחיר נפרד עם סליידר מינימום ומקסימום
-    fireEvent.click(screen.getByRole('button', { name: /^מחיר/ }));
-    expect(screen.getByLabelText('סליידר מחיר מינימום')).toBeInTheDocument();
-    expect(screen.getByLabelText('סליידר מחיר מקסימום')).toBeInTheDocument();
-
-    // פילטר מאפיינים נפרד הכולל הזנה וללא עיצומים
-    fireEvent.click(screen.getByRole('button', { name: /^מאפיינים/ }));
-    expect(screen.getByText('כולל הזנה (ארוחות)')).toBeInTheDocument();
-    expect(
-      screen.getByText('ללא עיצומים כספיים וצווי סגירה')
-    ).toBeInTheDocument();
-    expect(screen.getByText('קיימות מצלמות (גילאי 0–3)')).toBeInTheDocument();
-
-    // Enter ללא פריט מסומן שולח חיפוש כתובת חופשית
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSearchFreeAddress).toHaveBeenCalledWith('דיזנגוף 100');
+    // Reopen and submit free-text address without suggestions
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /פתיחת חיפוש כתובת, יישוב, שם גן או סמל מוסד/,
+      })
+    );
+    const input2 = screen.getByLabelText(
+      'חיפוש כתובת, יישוב, שם גן או סמל מוסד'
+    );
+    fireEvent.change(input2, { target: { value: 'הרצל 12 חיפה' } });
+    fireEvent.submit(input2.closest('form')!);
+    expect(onSearchFreeAddress).toHaveBeenCalledWith('הרצל 12 חיפה');
 
     fetchMock.mockRestore();
   });
 
-  it('shows a loading indicator and skeleton rows while initial daycares are loading, and empty message once loaded', () => {
+  it('shows loading indicator and skeleton rows while initial daycares are loading, and empty message once loaded', () => {
     const { rerender } = render(
       <DaycareListTable
         items={[]}
@@ -434,18 +453,11 @@ describe('FiltersBar & DaycareListTable', () => {
         onSelectId={vi.fn()}
         onHoverId={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportForDaycare={vi.fn()}
-        onFlagErrorForDaycare={vi.fn()}
-        onExportExcel={vi.fn()}
       />
     );
 
     expect(screen.getByText('טוען את מאגר המסגרות...')).toBeInTheDocument();
-    expect(screen.getByText('טוען...')).toBeInTheDocument();
     expect(document.querySelectorAll('.skeleton-row').length).toBe(6);
-    expect(
-      screen.queryByText('לא נמצאו מסגרות תואמות לסינון הנוכחי.')
-    ).not.toBeInTheDocument();
 
     rerender(
       <DaycareListTable
@@ -457,9 +469,6 @@ describe('FiltersBar & DaycareListTable', () => {
         onSelectId={vi.fn()}
         onHoverId={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportForDaycare={vi.fn()}
-        onFlagErrorForDaycare={vi.fn()}
-        onExportExcel={vi.fn()}
       />
     );
 

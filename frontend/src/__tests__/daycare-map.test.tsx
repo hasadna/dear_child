@@ -1,10 +1,16 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { DaycareMap } from '../components/map/DaycareMap';
+import {
+  DaycareMap,
+  metersToRadiusSliderPos,
+  radiusSliderPosToMeters,
+} from '../components/map/DaycareMap';
 
 // Mock Leaflet cleanly for jsdom environment
 const mockFlyToBounds = vi.fn();
 const mockFlyTo = vi.fn();
+const mockGeoJson = vi.fn((..._args: unknown[]) => ({ addTo: vi.fn() }));
+let mockCurrentZoom = 13;
 
 vi.mock('leaflet', () => {
   const mockLayer = {
@@ -18,7 +24,7 @@ vi.mock('leaflet', () => {
     removeLayer: vi.fn(),
     flyTo: (...args: unknown[]) => mockFlyTo(...args),
     flyToBounds: (...args: unknown[]) => mockFlyToBounds(...args),
-    getZoom: () => 13,
+    getZoom: () => mockCurrentZoom,
     getBounds: () => ({
       getWest: () => 34.5,
       getSouth: () => 31.8,
@@ -31,14 +37,17 @@ vi.mock('leaflet', () => {
     control: { zoom: vi.fn(() => ({ addTo: vi.fn() })) },
     tileLayer: vi.fn(() => ({ addTo: vi.fn() })),
     layerGroup: vi.fn(() => mockLayer),
-    divIcon: vi.fn(() => ({})),
-    marker: vi.fn(() => ({ on: vi.fn() })),
+    divIcon: vi.fn((opts: unknown) => opts),
+    marker: vi.fn(() => ({ on: vi.fn(), addTo: vi.fn() })),
+    circle: vi.fn(() => ({ addTo: vi.fn() })),
+    geoJSON: (...args: unknown[]) => mockGeoJson(...args),
   };
   return { default: L, ...L };
 });
 
-describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Switcher', () => {
-  it('starts in national view and emits initial viewport bounds for table synchronization', async () => {
+describe('DaycareMap — Decluttered Controls, Dot+Bubble Pins, Numeric Clusters, Radius Sheet & Boundaries', () => {
+  it('starts in national view with zero quick-jump clutter and emits initial viewport bounds', async () => {
+    mockCurrentZoom = 13;
     const L = await import('leaflet');
     const mapMock = vi.mocked(L.default.map);
     mapMock.mockClear();
@@ -55,7 +64,6 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         onViewportBoundsChange={onViewportBoundsChange}
         onSelectDaycare={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
 
@@ -72,59 +80,45 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       east: 35.0,
       west: 34.5,
     });
+
+    // כפתורי "מבט ארצי" ו"תל אביב-יפו" הוסרו לחלוטין מהמפה להורדת עומס
+    expect(screen.queryByRole('toolbar', { name: 'ניווט מהיר במפה' })).toBeNull();
+    expect(screen.queryByText(/מבט ארצי/)).toBeNull();
+    expect(screen.queryByText(/תל אביב-יפו/)).toBeNull();
   });
 
-  it('renders only National View and Tel Aviv quick-jump buttons in exact order and calls flyToBounds', () => {
-    render(
-      <DaycareMap
-        items={[]}
-        selectedId={null}
-        hoveredId={null}
-        colorMode="relative_price"
-        cityMedianPriceNis={5400}
-        flyToTarget={null}
-        onSelectDaycare={vi.fn()}
-        onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
-      />
-    );
-
-    const toolbar = screen.getByRole('toolbar', { name: 'ניווט מהיר במפה' });
-    const buttons = toolbar.querySelectorAll('button');
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toHaveTextContent('מבט ארצי');
-    expect(buttons[1]).toHaveTextContent('תל אביב-יפו');
-    expect(buttons[1]).not.toHaveTextContent('אשכולות');
-
-    fireEvent.click(buttons[0]);
-    expect(mockFlyToBounds).toHaveBeenCalled();
-  });
-
-  it('updates Map Legend dynamically per colorMode and never displays numeric prices', () => {
+  it('renders icon-only Legend toggle (without the word "מקרא") and unifies Color Mode switching inside it', () => {
+    const onColorModeChange = vi.fn();
     const { rerender } = render(
       <DaycareMap
         items={[]}
         selectedId={null}
         hoveredId={null}
         colorMode="relative_price"
+        onColorModeChange={onColorModeChange}
         cityMedianPriceNis={5400}
         flyToTarget={null}
         onSelectDaycare={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
 
-    // המקרא סגור כברירת מחדל ונפתח/נסגר בלחיצה על כפתור המקרא
-    expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
+    expect(screen.queryByLabelText('מקרא וצביעת סיכות המפה')).toBeNull();
     const toggleBtn = screen.getByRole('button', {
-      name: /פתיחה או סגירה של מקרא המפה/,
+      name: /פתיחה או סגירה של מקרא וצביעת המפה/,
     });
+    // המילה "מקרא" הוסרה מהכפתור הצף — נשארו רק הנקודות הצבעוניות
+    expect(toggleBtn.textContent?.trim()).toBe('');
+
     fireEvent.click(toggleBtn);
 
-    const legend = screen.getByLabelText('מקרא סיכות המפה');
+    const legend = screen.getByLabelText('מקרא וצביעת סיכות המפה');
     expect(legend).toHaveTextContent('זול / סביב החציון');
     expect(legend).not.toHaveTextContent('₪');
+
+    // החלפת צביעה מתוך חלונית המקרא המאוחדת
+    fireEvent.click(screen.getByRole('radio', { name: 'רישוי ופיקוח' }));
+    expect(onColorModeChange).toHaveBeenCalledWith('supervision_status');
 
     rerender(
       <DaycareMap
@@ -132,43 +126,26 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         selectedId={null}
         hoveredId={null}
         colorMode="supervision_status"
+        onColorModeChange={onColorModeChange}
         cityMedianPriceNis={5400}
         flyToTarget={null}
         onSelectDaycare={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
-    expect(screen.getByLabelText('מקרא סיכות המפה')).toHaveTextContent(
+    expect(screen.getByLabelText('מקרא וצביעת סיכות המפה')).toHaveTextContent(
       'רישיון בתוקף / סמל מוכר'
     );
-    expect(screen.getByLabelText('מקרא סיכות המפה')).not.toHaveTextContent('₪');
 
-    rerender(
-      <DaycareMap
-        items={[]}
-        selectedId={null}
-        hoveredId={null}
-        colorMode="reports_count"
-        cityMedianPriceNis={5400}
-        flyToTarget={null}
-        onSelectDaycare={vi.fn()}
-        onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
-      />
-    );
-    expect(screen.getByLabelText('מקרא סיכות המפה')).toHaveTextContent(
-      'קונצנזוס'
-    );
-
-    // לחיצה שנייה על כפתור המקרא סוגרת אותו
     fireEvent.click(toggleBtn);
-    expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
-    expect(legend).toHaveTextContent('קונצנזוס (3+ דיווחים');
-    expect(legend).not.toHaveTextContent('₪');
+    expect(screen.queryByLabelText('מקרא וצביעת סיכות המפה')).toBeNull();
   });
 
-  it('displays active map name on bottom-left FAB, lists all 5 map types in priority order and switches on click', () => {
+  it('defaults to Quiet Map ("מפה שקטה" / OSM HOT) first in the list, lists all 5 map layers without "מפה בהירה", omits zoom +/- buttons, and updates bottom-right attribution', async () => {
+    const L = await import('leaflet');
+    const zoomMock = vi.mocked(L.default.control.zoom);
+    zoomMock.mockClear();
+
     render(
       <DaycareMap
         items={[]}
@@ -179,69 +156,56 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         flyToTarget={null}
         onSelectDaycare={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
 
-    const fab = screen.getByRole('button', { name: /החלפת סוג מפה/ });
-    expect(fab).toHaveTextContent('מפת רחובות');
-    expect(fab).not.toHaveTextContent('שכבות');
+    expect(zoomMock).not.toHaveBeenCalled();
 
-    // Open map type popover
+    const fab = screen.getByRole('button', { name: /החלפת סוג מפה/ });
+    expect(fab).toHaveTextContent('מפה שקטה');
+
     fireEvent.click(fab);
     const popover = screen.getByRole('dialog', { name: 'בחירת סוג מפה' });
-    expect(popover).toHaveTextContent('סוג מפה');
-    expect(popover).not.toHaveTextContent('MapLibre');
-    expect(popover).not.toHaveTextContent('Leaflet');
-
     const optionLabels = Array.from(
       popover.querySelectorAll('.layer-option-label')
     ).map((el) => el.textContent);
     expect(optionLabels).toEqual([
+      'מפה שקטה',
       'מפת רחובות',
-      'לוויין',
       'מפה נקייה',
-      'מפה בהירה',
+      'לוויין',
       'פני שטח',
     ]);
 
-    // Switch to Satellite ("לוויין")
-    fireEvent.click(screen.getByText('לוויין'));
-    expect(screen.queryByRole('dialog', { name: 'בחירת סוג מפה' })).not.toBeInTheDocument();
-    expect(fab).toHaveTextContent('לוויין');
-  });
-
-  it('hides default Leaflet attribution bar and shows active map credit inside compact info button', () => {
-    render(
-      <DaycareMap
-        items={[]}
-        selectedId={null}
-        hoveredId={null}
-        colorMode="relative_price"
-        cityMedianPriceNis={5400}
-        flyToTarget={null}
-        onSelectDaycare={vi.fn()}
-        onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
-      />
-    );
-
     const infoBtn = screen.getByRole('button', { name: 'מידע וקרדיט מפה' });
-    expect(screen.queryByText(/OpenStreetMap/)).not.toBeInTheDocument();
-
     fireEvent.click(infoBtn);
-    expect(screen.getByText(/OpenStreetMap/)).toBeInTheDocument();
+    expect(screen.getByText(/HOT/)).toBeInTheDocument();
 
-    // Switch to Satellite while credit popover is open -> credit updates dynamically to Esri
-    fireEvent.click(screen.getByRole('button', { name: /החלפת סוג מפה/ }));
+    // Switch to Satellite ("לוויין") -> credit updates dynamically to Esri
     fireEvent.click(screen.getByText('לוויין'));
+    expect(fab).toHaveTextContent('לוויין');
     expect(screen.getByText(/Esri/)).toBeInTheDocument();
   });
 
-  it('shows daycare name (plus price when available) on pins instead of + הוסף מחיר, and count-only on no-price clusters', async () => {
+  it('aligns piecewise-linear radius slider positions 1:1 from 0 to 5 km (0, 0.5, 1, 1.5, 2, 5 km)', () => {
+    expect(metersToRadiusSliderPos(0)).toBe(0);
+    expect(metersToRadiusSliderPos(500)).toBe(200);
+    expect(metersToRadiusSliderPos(1000)).toBe(400);
+    expect(metersToRadiusSliderPos(1500)).toBe(600);
+    expect(metersToRadiusSliderPos(2000)).toBe(800);
+    expect(metersToRadiusSliderPos(5000)).toBe(1000);
+
+    expect(radiusSliderPosToMeters(0)).toBe(0);
+    expect(radiusSliderPosToMeters(200)).toBe(500);
+    expect(radiusSliderPosToMeters(400)).toBe(1000);
+    expect(radiusSliderPosToMeters(600)).toBe(1500);
+    expect(radiusSliderPosToMeters(800)).toBe(2000);
+    expect(radiusSliderPosToMeters(1000)).toBe(5000);
+  });
+
+  it('renders numeric-only clusters, dot-only pins at medium zoom, and dot + short price bubble (no daycare name) at street zoom', async () => {
     const L = await import('leaflet');
     const divIconMock = vi.mocked(L.default.divIcon);
-    divIconMock.mockClear();
 
     const makeItem = (
       id: string,
@@ -271,7 +235,7 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       display_mode: (price !== null ? 'single' : 'no_price') as 'single' | 'no_price',
       price_Trust_tier: (price !== null ? 'single_parent_report' : 'no_price') as 'single_parent_report' | 'no_price',
       price_formatted_he: price !== null ? `₪${price.toLocaleString()} לחודש` : 'טרם דווח מחיר',
-      price_pill_short_he: price !== null ? `₪${price.toLocaleString()}` : '+ הוסף מחיר',
+      price_pill_short_he: price !== null ? `₪${price.toLocaleString()}` : 'טרם דווח',
       trust_badge_he: '',
       headline_price_nis: price,
       min_price_nis: price,
@@ -285,7 +249,7 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       price_cohorts: [],
       relative_benchmarks: [],
       regulated_benchmark_comparison: {
-        regulated_symbol_max_price_nis: 2515,
+        regulated_symbol_max_price_nis: 2866,
         annual_gap_11_months_nis: null,
         summary_he: '',
       },
@@ -294,7 +258,6 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       reliance_disclaimer_he: '',
     });
 
-    // Two items far apart (individual pins) + two nearby items ~120m apart (geographic no-price cluster at zoom 13)
     const items = [
       makeItem('p1', 'גן השמש', 32.08, 34.78, null),
       makeItem('p2', 'גן הירח', 32.2, 34.9, 5600),
@@ -302,6 +265,33 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
       makeItem('c2', 'מעון ב', 31.901, 34.801, null),
     ];
 
+    // At medium zoom (13): individual pins are dot-only (no names, no callouts), clusters show number only ("2", no "גנים")
+    mockCurrentZoom = 13;
+    divIconMock.mockClear();
+    const { unmount } = render(
+      <DaycareMap
+        items={items}
+        selectedId={null}
+        hoveredId={null}
+        colorMode="relative_price"
+        cityMedianPriceNis={5400}
+        flyToTarget={null}
+        onSelectDaycare={vi.fn()}
+        onOpenFullProfile={vi.fn()}
+      />
+    );
+
+    const zoom13Htmls = divIconMock.mock.calls.map((call) =>
+      String((call[0] as { html?: string })?.html || '')
+    );
+    expect(zoom13Htmls.some((h) => h.includes('cluster-count-only') && h.includes('>2<') && !h.includes('גנים'))).toBe(true);
+    expect(zoom13Htmls.some((h) => h.includes('dot-only'))).toBe(true);
+    expect(zoom13Htmls.some((h) => h.includes('map-pin-price-callout'))).toBe(false);
+    unmount();
+
+    // At street zoom (16): priced pin shows dot + white callout price bubble ("₪5,600") WITHOUT daycare name in inner text; unpriced pin stays dot-only
+    mockCurrentZoom = 16;
+    divIconMock.mockClear();
     render(
       <DaycareMap
         items={items}
@@ -312,48 +302,28 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         flyToTarget={null}
         onSelectDaycare={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
-
-    const htmlOutputs = divIconMock.mock.calls.map(
-      (call) => String((call[0] as { html?: string })?.html || '')
-    );
-    expect(htmlOutputs.some((h) => h.includes('גן השמש') && !h.includes('+ הוסף מחיר'))).toBe(true);
-    expect(htmlOutputs.some((h) => h.includes('גן הירח') && h.includes('₪5,600'))).toBe(true);
-    expect(htmlOutputs.some((h) => h.includes('2 גנים') && !h.includes('ממתין למחיר'))).toBe(true);
-
-    // Selecting a daycare inside the cluster highlights that cluster with cluster-contains-selected + 📍
-    divIconMock.mockClear();
-    render(
-      <DaycareMap
-        items={items}
-        selectedId="c1"
-        hoveredId={null}
-        colorMode="relative_price"
-        cityMedianPriceNis={5400}
-        flyToTarget={null}
-        onSelectDaycare={vi.fn()}
-        onOpenFullProfile={vi.fn()}
-        onReportPriceForDaycare={vi.fn()}
-      />
-    );
-    const selectedClusterHtmls = divIconMock.mock.calls.map(
-      (call) => String((call[0] as { html?: string })?.html || '')
+    const zoom16Htmls = divIconMock.mock.calls.map((call) =>
+      String((call[0] as { html?: string })?.html || '')
     );
     expect(
-      selectedClusterHtmls.some(
-        (h) => h.includes('cluster-contains-selected') && h.includes('📍')
+      zoom16Htmls.some(
+        (h) =>
+          h.includes('map-pin-price-callout') &&
+          h.includes('<span>₪5,600</span>')
       )
     ).toBe(true);
+    mockCurrentZoom = 13;
   });
 
-  it('opens scrollable co-located picker when clicking a same-location cluster/stack and opens full profile on item click', async () => {
+  it('renders numeric-only co-located stack pin, Red Address Pin, GeoJSON boundaries, and On-Map Radius bottom sheet', async () => {
     const L = await import('leaflet');
     const markerMock = vi.mocked(L.default.marker);
     const divIconMock = vi.mocked(L.default.divIcon);
     markerMock.mockClear();
     divIconMock.mockClear();
+    mockGeoJson.mockClear();
 
     const sameSpotItems = [
       {
@@ -378,7 +348,7 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         display_mode: 'no_price' as const,
         price_Trust_tier: 'no_price' as const,
         price_formatted_he: 'טרם דווח מחיר',
-        price_pill_short_he: '+ הוסף מחיר',
+        price_pill_short_he: 'טרם דווח',
         trust_badge_he: '',
         headline_price_nis: null,
         min_price_nis: null,
@@ -392,7 +362,7 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         price_cohorts: [],
         relative_benchmarks: [],
         regulated_benchmark_comparison: {
-          regulated_symbol_max_price_nis: 2515,
+          regulated_symbol_max_price_nis: 2866,
           annual_gap_11_months_nis: null,
           summary_he: '',
         },
@@ -406,7 +376,6 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         city_code: 5000,
         city_name_he: 'תל אביב - יפו',
         address: 'רוטשילד 10, תל אביב - יפו',
-        // ~20 meters away from dup-1 (32.065, 34.775) — must still merge into one 30m co-located stack pin
         lat: 32.06515,
         lon: 34.7751,
         target_age_groups: ['0_1', '1_2', '2_3'],
@@ -422,12 +391,12 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         has_active_stop_order: false,
         display_mode: 'single' as const,
         price_Trust_tier: 'official_regulated' as const,
-        price_formatted_he: '₪2,515 לחודש',
-        price_pill_short_he: '₪2,515',
+        price_formatted_he: '₪2,866 לחודש',
+        price_pill_short_he: '₪2,866',
         trust_badge_he: '',
-        headline_price_nis: 2515,
-        min_price_nis: 2515,
-        max_price_nis: 2515,
+        headline_price_nis: 2866,
+        min_price_nis: 2866,
+        max_price_nis: 2866,
         active_reports_count: 1,
         school_year: 2027,
         activity_hours_summary_he: null,
@@ -437,7 +406,7 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         price_cohorts: [],
         relative_benchmarks: [],
         regulated_benchmark_comparison: {
-          regulated_symbol_max_price_nis: 2515,
+          regulated_symbol_max_price_nis: 2866,
           annual_gap_11_months_nis: null,
           summary_he: '',
         },
@@ -449,8 +418,11 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
 
     const onSelectDaycare = vi.fn();
     const onOpenFullProfile = vi.fn();
+    const onRadiusChange = vi.fn();
+    const onToggleRadiusActive = vi.fn();
+    const onClearAddress = vi.fn();
 
-    render(
+    const { rerender } = render(
       <DaycareMap
         items={sameSpotItems}
         selectedId={null}
@@ -458,88 +430,115 @@ describe('DaycareMap — Dynamic Legend, Quick Jump & Google-Maps-Style Layer Sw
         colorMode="relative_price"
         cityMedianPriceNis={5400}
         flyToTarget={null}
+        addressPin={{
+          label: 'רוטשילד 10, תל אביב',
+          lat: 32.065,
+          lon: 34.775,
+          showRedPin: true,
+        }}
+        areaBoundaryGeoJson={{
+          type: 'Polygon',
+          coordinates: [[[34.77, 32.06], [34.78, 32.06], [34.78, 32.07], [34.77, 32.06]]],
+        }}
+        addressRadiusMeters={1000}
+        isRadiusActive={true}
+        onToggleRadiusActive={onToggleRadiusActive}
+        onAddressRadiusChange={onRadiusChange}
+        onClearAddressPin={onClearAddress}
         onSelectDaycare={onSelectDaycare}
         onOpenFullProfile={onOpenFullProfile}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
 
-    // Renders ONE unified co-located stack pin (consistent at every zoom, never stacked duplicate pins)
-    const initialHtmls = divIconMock.mock.calls.map((c) =>
+    const htmls = divIconMock.mock.calls.map((c) =>
       String((c[0] as { html?: string })?.html || '')
     );
+    // Co-located stack pin shows ONLY the number "2" inside .pill-text (no "מסגרות" text or 📚 icon)
     expect(
-      initialHtmls.some(
-        (h) => h.includes('co-located-stack-pin') && h.includes('2 מסגרות')
+      htmls.some(
+        (h) =>
+          h.includes('co-located-stack-pin') &&
+          h.includes('<span class="pill-text">2</span>') &&
+          !h.includes('📚')
       )
     ).toBe(true);
+    // Red SVG address pin is rendered for exact address
+    expect(htmls.some((h) => h.includes('map-red-address-pin'))).toBe(true);
+    // Area boundary GeoJSON polygon is rendered
+    expect(mockGeoJson).toHaveBeenCalledTimes(1);
 
-    // Click the stack marker containing the 2 co-located daycares
-    const lastMarkerResult = markerMock.mock.results[markerMock.mock.results.length - 1]?.value as {
-      on: ReturnType<typeof vi.fn>;
-    };
-    const clickCall = lastMarkerResult.on.mock.calls.find(
-      (call: unknown[]) => call[0] === 'click'
-    );
-    expect(clickCall).toBeDefined();
-    act(() => {
-      (clickCall![1] as () => void)();
-    });
+    // Floating Radius button opens the "קביעת רדיוס" bottom sheet over the map
+    const radiusFab = screen.getByRole('button', { name: /קביעת רדיוס סביב המיקום הנבחר/ });
+    expect(radiusFab).toHaveTextContent('1 ק״מ');
+    fireEvent.click(radiusFab);
 
-    // Scrollable picker dialog opens listing both co-located daycares
-    expect(
-      screen.getByRole('dialog', { name: '2 מסגרות במיקום זה' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('גן שושנה')).toBeInTheDocument();
-    expect(screen.getByText('גן רקפת')).toBeInTheDocument();
+    const radiusDialog = screen.getByRole('dialog', { name: 'קביעת רדיוס' });
+    expect(radiusDialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2 ק״מ' }));
+    expect(onRadiusChange).toHaveBeenCalledWith(2000);
 
-    // Clicking a daycare inside the picker opens its full profile directly
-    fireEvent.click(screen.getByText('גן רקפת'));
-    expect(onSelectDaycare).toHaveBeenCalledWith(sameSpotItems[1]);
-    expect(onOpenFullProfile).toHaveBeenCalledWith(sameSpotItems[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'מ׳' }));
+    const numInput = screen.getByLabelText('הזנת רדיוס ידנית') as HTMLInputElement;
+    // Typing single digit "5" in meters while focused must NOT jump to "100"
+    fireEvent.focus(numInput);
+    fireEvent.change(numInput, { target: { value: '5' } });
+    expect(numInput.value).toBe('5');
+    fireEvent.change(numInput, { target: { value: '750' } });
+    expect(onRadiusChange).toHaveBeenCalledWith(750);
 
-    // Back (popstate) closes the co-located picker cleanly
-    fireEvent(window, new PopStateEvent('popstate'));
-    expect(
-      screen.queryByRole('dialog', { name: '2 מסגרות במיקום זה' })
-    ).toBeNull();
+    // Selecting "0 ק״מ" disables radius cleanly just like "ביטול רדיוס"
+    fireEvent.click(screen.getByRole('button', { name: '0 ק״מ' }));
+    expect(onToggleRadiusActive).toHaveBeenCalledWith(false);
+    expect(onClearAddress).not.toHaveBeenCalled();
 
-    // When a daycare INSIDE the co-located stack is selected, the stack pin highlights consistently with "📍 גן רקפת (+1)"
-    divIconMock.mockClear();
-    render(
+    // "ביטול רדיוס" disables ONLY the radius circle (onToggleRadiusActive(false)) without clearing the selected address!
+    fireEvent.click(screen.getByRole('button', { name: 'ביטול רדיוס' }));
+    expect(onToggleRadiusActive).toHaveBeenCalledWith(false);
+    expect(onClearAddress).not.toHaveBeenCalled();
+
+    // Selecting a daycare inside a co-located stack must NOT render a Peek Card
+    rerender(
       <DaycareMap
         items={sameSpotItems}
-        selectedId="dup-2"
+        selectedId="dup-1"
         hoveredId={null}
         colorMode="relative_price"
         cityMedianPriceNis={5400}
         flyToTarget={null}
         onSelectDaycare={onSelectDaycare}
         onOpenFullProfile={onOpenFullProfile}
-        onReportPriceForDaycare={vi.fn()}
       />
     );
-    const selectedStackHtmls = divIconMock.mock.calls.map((c) =>
+    expect(screen.queryByLabelText('תצוגה מקדימה של מסגרת')).toBeNull();
+
+    // Street without house number (showRedPin: false): highlights street GeoJSON WITHOUT placing a Red Pin
+    divIconMock.mockClear();
+    rerender(
+      <DaycareMap
+        items={[]}
+        selectedId={null}
+        hoveredId={null}
+        colorMode="relative_price"
+        cityMedianPriceNis={5400}
+        flyToTarget={null}
+        addressPin={{
+          label: 'רוטשילד, תל אביב - יפו',
+          lat: 32.065,
+          lon: 34.775,
+          showRedPin: false,
+        }}
+        areaBoundaryGeoJson={{
+          type: 'LineString',
+          coordinates: [[34.77, 32.06], [34.78, 32.07]],
+        }}
+        isRadiusActive={false}
+        onSelectDaycare={onSelectDaycare}
+        onOpenFullProfile={onOpenFullProfile}
+      />
+    );
+    const streetHtmls = divIconMock.mock.calls.map((c) =>
       String((c[0] as { html?: string })?.html || '')
     );
-    expect(selectedStackHtmls).toHaveLength(1);
-    expect(selectedStackHtmls[0]).toContain('co-located-stack-pin');
-    expect(selectedStackHtmls[0]).toContain('pill-active-selected');
-    expect(selectedStackHtmls[0]).toContain('גן רקפת');
-    expect(selectedStackHtmls[0]).toContain('(+1)');
-
-    // Clicking on empty map space clears the selected daycare
-    const mapInstance = vi.mocked(L.default.map).mock.results[0]?.value as {
-      on: ReturnType<typeof vi.fn>;
-    };
-    const mapClickCall = mapInstance.on.mock.calls.find(
-      (c: unknown[]) => c[0] === 'click'
-    );
-    expect(mapClickCall).toBeDefined();
-    onSelectDaycare.mockClear();
-    act(() => {
-      (mapClickCall![1] as () => void)();
-    });
-    expect(onSelectDaycare).toHaveBeenCalledWith(null);
+    expect(streetHtmls.some((h) => h.includes('map-red-address-pin'))).toBe(false);
   });
 });

@@ -185,18 +185,18 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
         />
       );
 
-      // מקרא סגור כברירת מחדל בכל הרזולוציות
-      expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
+      // מקרא וצביעה מאוחדים וסגורים כברירת מחדל בכל הרזולוציות (ללא המילה "מקרא" על הכפתור)
+      expect(screen.queryByLabelText('מקרא וצביעת סיכות המפה')).toBeNull();
       const legendBtn = screen.getByRole('button', {
-        name: /פתיחה או סגירה של מקרא המפה/,
+        name: /פתיחה או סגירה של מקרא וצביעת המפה/,
       });
       fireEvent.click(legendBtn);
-      expect(screen.getByLabelText('מקרא סיכות המפה')).toBeInTheDocument();
+      expect(screen.getByLabelText('מקרא וצביעת סיכות המפה')).toBeInTheDocument();
 
       // כפתור Back בדפדפן/טלפון (popstate) סוגר את המקרא במקום לצאת מהאתר
       window.history.replaceState({}, '');
       fireEvent(window, new PopStateEvent('popstate'));
-      expect(screen.queryByLabelText('מקרא סיכות המפה')).toBeNull();
+      expect(screen.queryByLabelText('מקרא וצביעת סיכות המפה')).toBeNull();
     }
   );
 
@@ -277,7 +277,7 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     }
   });
 
-  it('opens mobile Filters Bottom Sheet on Galaxy S24 (360×780), applies filters, displays separate address row, and closes on Back', () => {
+  it('opens unified Search & Filters full-screen modal on Galaxy S24 (360×780), displays target inside search pill, applies filters, and closes on Back', () => {
     setViewportSize(360, 780);
     const onFiltersChange = vi.fn();
     const initialFilters: ActiveFilters = {
@@ -294,46 +294,34 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     render(
       <FiltersBar
         filters={initialFilters}
-        colorMode="relative_price"
-        onColorModeChange={vi.fn()}
+        activeTargetLabel="צורן, שמשית"
         onFiltersChange={onFiltersChange}
-        addressFilter={{
-          label: 'צורן, שמשית',
-          radiusMeters: 1000,
-          nearbyCount: 12,
-        }}
-        onAddressRadiusChange={vi.fn()}
-        onClearAddressFilter={vi.fn()}
+        onClearActiveTarget={vi.fn()}
         resultsCount={12}
       />
     );
 
-    // שורת כתובת נפרדת גלויה עם הרדיוס
-    expect(screen.getByLabelText('כתובת ורדיוס נבחרים')).toHaveTextContent(
-      'צורן, שמשית'
-    );
-    expect(screen.getByLabelText('כתובת ורדיוס נבחרים')).toHaveTextContent(
-      '1 ק״מ'
-    );
+    // היעד מופיע ישירות בתוך קפסולת החיפוש הראשית (ללא שורת כתובת נפרדת)
+    expect(screen.getByText('צורן, שמשית')).toBeInTheDocument();
 
-    // פתיחת Bottom Sheet של הסינון
+    // פתיחת חלונית החיפוש והסינון המאוחדת בלחיצה על אייקון הפילטר
     const openSheetBtn = screen.getByRole('button', {
-      name: 'פתיחת חלונית סינון מסגרות',
+      name: /פתיחת סינון מסגרות/,
     });
     fireEvent.click(openSheetBtn);
 
-    const sheet = screen.getByRole('dialog', { name: 'סינון מסגרות' });
+    const sheet = screen.getByRole('dialog', { name: 'חיפוש וסינון' });
     expect(sheet).toBeInTheDocument();
-    expect(sheet).toHaveTextContent('הצג 12 מסגרות');
+    expect(sheet).toHaveTextContent('לתוצאות החיפוש (12)');
 
-    // בחירת אופציה בתוך ה-Bottom Sheet + בדיקת שדות מחיר מספריים במובייל
-    fireEvent.click(screen.getByRole('button', { name: /תינוקות/ }));
+    // בחירת גיל קומפקטית + הזנת שדות מחיר
+    fireEvent.click(screen.getByRole('button', { name: /0–1/ }));
     expect(onFiltersChange).toHaveBeenCalledWith(
       expect.objectContaining({ ageGroups: ['0_1'] })
     );
 
-    const minInput = screen.getByLabelText('מחיר מינימום בשקלים במובייל');
-    const maxInput = screen.getByLabelText('מחיר מקסימום בשקלים במובייל');
+    const minInput = screen.getByLabelText('מחיר מינימום בשקלים');
+    const maxInput = screen.getByLabelText('מחיר מקסימום בשקלים');
     fireEvent.change(minInput, { target: { value: '2500' } });
     expect(onFiltersChange).toHaveBeenCalledWith(
       expect.objectContaining({ priceMin: 2500 })
@@ -346,7 +334,7 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     // סגירה באמצעות Back (popstate)
     window.history.replaceState({}, '');
     fireEvent(window, new PopStateEvent('popstate'));
-    expect(screen.queryByRole('dialog', { name: 'סינון מסגרות' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'חיפוש וסינון' })).toBeNull();
   });
 
   it('hides pagination on mobile (360×780) and renders initial 50-item batch for smooth infinite scroll', () => {
@@ -361,22 +349,19 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
         onSelectId={vi.fn()}
         onHoverId={vi.fn()}
         onOpenFullProfile={vi.fn()}
-        onReportForDaycare={vi.fn()}
-        onFlagErrorForDaycare={vi.fn()}
-        onExportExcel={vi.fn()}
       />
     );
     expect(screen.queryByRole('navigation', { name: 'דפדוף ברשימת המסגרות' })).toBeNull();
     expect(container.querySelectorAll('tr.item-row').length).toBe(50);
-    expect(screen.getByText(/חציון: ₪4,300/)).toBeInTheDocument();
+    expect(screen.getByText(/חציון מחיר באזור:/)).toHaveTextContent('₪4,300');
   });
 
-  it('keeps active filter chips compact on mobile with expand/collapse toggle', () => {
+  it('shows green active-filter indicator dot on filter icon without taking an extra chips row', () => {
     setViewportSize(360, 780);
     const activeFilters: ActiveFilters = {
       searchTerm: '',
       ageGroups: ['0_1', '1_2'],
-      licensing: ['licensed'],
+      licensing: ['valid'],
       subsidy: [],
       features: [],
       priceMin: null,
@@ -387,27 +372,15 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     render(
       <FiltersBar
         filters={activeFilters}
-        colorMode="relative_price"
-        onColorModeChange={vi.fn()}
         onFiltersChange={vi.fn()}
       />
     );
 
-    const chipsRow = screen.getByLabelText('סינונים פעילים');
-    expect(chipsRow.className).not.toContain('mobile-expanded');
-
-    const expandBtn = screen.getByRole('button', {
-      name: 'הרחבת כל הסינונים הפעילים',
+    const filterBtn = screen.getByRole('button', {
+      name: /פתיחת סינון מסגרות \(3 מסננים פעילים\)/,
     });
-    fireEvent.click(expandBtn);
-    expect(chipsRow.className).toContain('mobile-expanded');
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'כיווץ רשימת הסינונים הפעילים לשורה אחת',
-      })
-    );
-    expect(chipsRow.className).not.toContain('mobile-expanded');
+    expect(filterBtn.querySelector('.unified-filter-active-dot')).not.toBeNull();
+    expect(screen.queryByLabelText('סינונים פעילים')).toBeNull();
   });
 
   it('supports nested Back navigation (Profile -> Report/Correction -> Back returns to Profile -> Back closes Profile) on mobile and desktop', () => {
@@ -513,8 +486,20 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
     'renders Compare matrix, Smart Sort, Favorites, Distance & Mobile Peek Card cleanly at $category $name ($width×$height)',
     ({ width, height, category }) => {
       setViewportSize(width, height);
-      const dcA = { ...makeMockDaycare(0), headline_price_nis: 4800, display_mode: 'single' as const };
-      const dcB = { ...makeMockDaycare(1), headline_price_nis: 5700, display_mode: 'single' as const };
+      const dcA = {
+        ...makeMockDaycare(0),
+        lat: 32.082,
+        lon: 34.781,
+        headline_price_nis: 4800,
+        display_mode: 'single' as const,
+      };
+      const dcB = {
+        ...makeMockDaycare(1),
+        lat: 32.092,
+        lon: 34.791,
+        headline_price_nis: 5700,
+        display_mode: 'single' as const,
+      };
       const isPhone = category === 'phone';
 
       const { unmount } = render(
@@ -582,19 +567,20 @@ describe('Responsive Multi-Viewport Matrix, Numeric Code Names & Modal Back Hand
         </>
       );
 
-      expect(screen.getByLabelText('מיון רשימת המסגרות')).toBeInTheDocument();
+      // In-place column header sort buttons exist across all 11 viewports
+      expect(
+        screen.getByRole('button', { name: 'מיון לפי מחיר חודשי' })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'מיון לפי מרחק' })
+      ).toBeInTheDocument();
       expect(
         screen.getByRole('dialog', { name: /השוואת מסגרות/ })
       ).toBeInTheDocument();
-      if (isPhone) {
-        expect(
-          screen.getByRole('region', { name: /תצוגה מקדימה של מסגרת/ })
-        ).toBeInTheDocument();
-      } else {
-        expect(
-          screen.queryByRole('region', { name: /תצוגה מקדימה של מסגרת/ })
-        ).toBeNull();
-      }
+      // Gesture-first Peek Card is rendered on BOTH mobile and desktop viewports when a pin is selected
+      expect(
+        screen.getByRole('region', { name: /תצוגה מקדימה של מסגרת/ })
+      ).toBeInTheDocument();
 
       unmount();
     }

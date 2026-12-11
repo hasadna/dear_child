@@ -126,10 +126,13 @@ describe('DaycareProfileModal, ParentReportWizardModal & CorrectionRequestModal'
       'tel:03-5601122'
     );
 
-    // Bold official meta labels ("סמל משרד החינוך", "מפעיל", "קיבולת תקנית") and official sanction alert
+    // Official meta labels live cleanly inside the collapsible "פרטי רישוי" section (structured bold rows only)
+    expect(screen.queryByText('סמל משרד החינוך:')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /פרטי רישוי/ }));
     expect(screen.getByText('סמל משרד החינוך:').tagName).toBe('STRONG');
     expect(screen.getByText('מפעיל:').tagName).toBe('STRONG');
     expect(screen.getByText('קיבולת תקנית:').tagName).toBe('STRONG');
+    expect(screen.queryByText('מקורות רשמיים מוצלבים:')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(
       /עיצום כספי רשמי.*הפעלה מעל הקיבולת המאושרת/
     );
@@ -157,17 +160,15 @@ describe('DaycareProfileModal, ParentReportWizardModal & CorrectionRequestModal'
       )
     ).toBeInTheDocument();
 
-    // Regulatory context hidden behind toggle until clicked (includes corp id, last checked & sources)
+    // Regulatory details section (already expanded above) shows structured bold rows (corp id, last checked) without prose paragraph or crossed sources
     expect(
       screen.queryByText('מופיע במרשם משרד החינוך.')
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /פרטי רישוי/ }));
-    expect(screen.getByText('מופיע במרשם משרד החינוך.')).toBeInTheDocument();
     expect(screen.getByText(/514123456/)).toBeInTheDocument();
     expect(screen.getByText(/2026-11-20/)).toBeInTheDocument();
     expect(
-      screen.getByText(/מרשם מעונות היום \(משרד החינוך\)/)
-    ).toBeInTheDocument();
+      screen.queryByText(/מרשם מעונות היום \(משרד החינוך\)/)
+    ).not.toBeInTheDocument();
 
     // Individual reports table is collapsed by default and opens on click with safety & size columns
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
